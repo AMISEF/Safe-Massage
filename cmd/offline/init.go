@@ -1,0 +1,52 @@
+// Project: Safe Massage
+// Author:  AMISEF
+// Company: AMISEF STUDIO
+// License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+
+package offline
+
+import (
+	"fmt"
+
+	Client "github.com/AMISEF/safe-massage/client"
+	"github.com/AMISEF/safe-massage/core"
+	"github.com/AMISEF/safe-massage/internal"
+	"github.com/spf13/cobra"
+)
+
+// InitCommand builds the `init` subcommand.
+func (c *Command) InitCommand() *cobra.Command {
+	var format string
+
+	cmd := &cobra.Command{
+		Use:   "init",
+		Short: "Initialize a local peer identity",
+		// See encrypt.go/decrypt.go: we own all error reporting ourselves,
+		// cobra must stay silent.
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			err := RunInit(c.engine, format)
+			return internal.ReportAndExit(err, format)
+		},
+	}
+
+	cmd.Flags().StringVar(&format, "format", "human", "Output format: human, json")
+
+	return cmd
+}
+
+func RunInit(engine *core.Engine, format string) error {
+	if err := internal.ValidateFormat(format); err != nil {
+		return err
+	}
+
+	cl := Client.NewClient()
+
+	if format == internal.FormatJSON {
+		return internal.WriteJSONResponse(InitResponse{ID: cl.Id})
+	}
+
+	fmt.Printf("[✓] Identity created\n\nID:\n%s\n", cl.Id)
+	return nil
+}

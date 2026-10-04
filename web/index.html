@@ -1,0 +1,1275 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="author" content="AMISEF" />
+  <meta name="copyright" content="AMISEF STUDIO" />
+  <title>Safe Massage / wasm demo</title>
+  <style>
+    body {
+      font-family: ui-monospace, monospace;
+      max-width: 860px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+
+    fieldset {
+      margin-bottom: 1rem;
+    }
+
+    input,
+    button {
+      font: inherit;
+    }
+
+    input[type=text] {
+      width: 22rem;
+    }
+
+    #log {
+      white-space: pre-wrap;
+      background: #111;
+      color: #0f0;
+      padding: 0.75rem;
+      height: 16rem;
+      overflow-y: auto;
+    }
+
+    .row {
+      margin: 0.4rem 0;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>Safe Massage — wasm demo</h1>
+  <p>Open this page in two tabs (or two browsers) to talk peer-to-peer over a
+    real worker relay. Each tab is one identity — this demo does not juggle
+    multiple identities in a single tab.</p>
+
+  <fieldset>
+    <legend>1. Identity</legend>
+    <div class="row"><button id="btnInit">init()</button> <span id="myId"></span></div>
+  </fieldset>
+
+  <fieldset>
+    <legend>2. Relay</legend>
+    <div class="row">
+      <input id="routerUrl" type="text" placeholder="https://router.example.com" />
+      <button id="btnConnect">connectWorker</button>
+      <span id="relayStatus"></span>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>3. Handshake</legend>
+    <div class="row">
+      <input id="peerId" type="text" placeholder="peer id" />
+      <button id="btnOffer">createOffer + send</button>
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>4. Listen</legend>
+    <div class="row">
+      <button id="btnListen">Start listening</button>
+      <span id="listenStatus">stopped</span>
+    </div>
+    <p style="margin:0.25rem 0 0;color:#666;font-size:0.9em">
+      Polls <code>SafeMassage.relay.listen()</code> — same auto-dispatch as
+      <code>safemassage worker listen</code>: incoming offers are accepted and
+      answered automatically, answers finish the handshake automatically,
+      messages are decrypted automatically. You only see the resulting
+      events below, not raw envelopes.
+    </p>
+  </fieldset>
+
+  <fieldset>
+      <legend>5. Chat</legend>
+      <div class="row">
+        <input id="chatPeer" type="text" placeholder="established peer id" />
+        <input id="chatText" type="text" placeholder="message" />
+        <button id="btnSend">encrypt + send</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>6. Multi-Message Context</legend>
+      <div class="row">
+        <input id="ctxName" type="text" placeholder="context name" />
+        <button id="btnCreateCtx">createContext</button>
+      </div>
+      <div class="row">
+        <button id="btnListCtx">list contexts</button>
+        <button id="btnRefreshCtx">refresh</button>
+      </div>
+      <div class="row">
+        <input id="ctxId" type="text" placeholder="context id" style="width:15rem" />
+        <input id="ctxPeer" type="text" placeholder="peer id" style="width:10rem" />
+        <button id="btnAddMember">addMember</button>
+        <button id="btnExclude">exclude</button>
+        <button id="btnInclude">include</button>
+      </div>
+      <div class="row">
+        <button id="btnMuteMember">mute</button>
+        <button id="btnBlockMember">block</button>
+        <button id="btnRemoveMember">removeMember</button>
+      </div>
+      <div class="row">
+        <input id="ctxRename" type="text" placeholder="new name" style="width:12rem" />
+        <button id="btnRenameCtx">rename</button>
+        <button id="btnShowCtx">show</button>
+        <button id="btnDropCtx">drop</button>
+      </div>
+      <div class="row">
+        <button id="btnListMembers">listMembers</button>
+        <button id="btnGetEffective">getEffectiveRecipients</button>
+      </div>
+      <div class="row">
+        <input id="ctxMsg" type="text" placeholder="multi-message text" style="width:20rem" />
+        <button id="btnSendMulti">sendMulti</button>
+      </div>
+    </fieldset>
+
+  <div id="log"></div>
+
+  ```html
+<script src="wasm/wasm_exec.js"></script>
+
+<script>
+  const logEl = document.getElementById("log");
+
+  function log(...args) {
+    logEl.textContent +=
+      args
+        .map((a) =>
+          typeof a === "string" ? a : JSON.stringify(a)
+        )
+        .join(" ") + "\n";
+
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  /*
+   * Global error wrapper.
+   *
+   * This must live outside setupUI(), because handlers such as
+   * btnListen may also need to use it.
+   */
+  function safe(fn) {
+    return (...args) => {
+      try {
+        return fn(...args);
+      } catch (e) {
+        const message =
+          e && e.message ? e.message : String(e);
+
+        log("[uncaught]", message);
+        console.error(e);
+      }
+    };
+  }
+
+  /*
+   * Safely call a Safe Massage WASM function.
+   *
+   * Every exported WASM function is expected to return an object.
+   * If the function is missing, returns null/undefined, or throws,
+   * convert that situation into a normal { error } result.
+   */
+  function call(fn, ...args) {
+    if (typeof SafeMassage === "undefined") {
+      return {
+        error: "Safe Massage module not loaded yet"
+      };
+    }
+
+    if (typeof fn !== "function") {
+      return {
+        error: "Safe Massage function is not available"
+      };
+    }
+
+    try {
+      const res = fn(...args);
+
+      if (res === undefined || res === null) {
+        return {
+          error:
+            "call returned no result (wasm module may have crashed — try reloading the page)"
+        };
+      }
+
+      return res;
+    } catch (e) {
+      const message =
+        e && e.message ? e.message : String(e);
+
+      console.error("[Safe Massage call]", e);
+
+      return {
+        error: message
+      };
+    }
+  }
+
+  /*
+   * Listening state.
+   *
+   * These are global to this script because pollListen()
+   * and setupUI() both use them.
+   */
+  let listenTimer = null;
+  let isListening = false;
+
+  /*
+   * Poll the Safe Massage relay for incoming events.
+   *
+   * The actual offer/answer/message processing happens
+   * inside the Go WASM module.
+   */
+  async function pollListen() {
+    try {
+      if (
+        typeof SafeMassage === "undefined" ||
+        !SafeMassage.relay ||
+        typeof SafeMassage.relay.listen !== "function"
+      ) {
+        log("[listen]", "Safe Massage relay.listen is not available");
+
+        if (isListening) {
+          listenTimer = setTimeout(pollListen, 2000);
+        }
+
+        return;
+      }
+
+      const result = await SafeMassage.relay.listen();
+
+      if (!result) {
+        log("[relay.listen]", "no result");
+      } else if (result.error) {
+        log("[relay.listen]", result.error);
+      } else {
+        for (const e of result.events || []) {
+          switch (e.type) {
+            case "offer":
+              log(
+                "[offer] accepted from",
+                e.peer,
+                "- answer sent"
+              );
+              break;
+
+            case "answer":
+              log(
+                "[answer] session established with",
+                e.peer
+              );
+
+              if (e.peer) {
+                document.getElementById("chatPeer").value = e.peer;
+              }
+
+              break;
+
+            case "message":
+              log(
+                "[chat]",
+                e.sender,
+                ":",
+                e.message
+              );
+              break;
+
+            case "group_message":
+              log(
+                "[group]",
+                e.context || e.context_id,
+                "-",
+                e.sender,
+                ":",
+                e.message
+              );
+
+              // Keep the group controls pointed at the active thread.
+              const gctxId = document.getElementById("ctxId");
+              if (gctxId && !gctxId.value.trim() && e.context_id) {
+                gctxId.value = e.context_id;
+              }
+
+              break;
+
+            case "error":
+              log(
+                "[listen event error]",
+                e.message
+              );
+              break;
+
+            default:
+              log("[listen event]", e);
+              break;
+          }
+        }
+      }
+    } catch (e) {
+      log(
+        "[listen failed]",
+        e && e.message ? e.message : String(e)
+      );
+
+      console.error(e);
+    }
+
+    /*
+     * Continue polling only when listening is enabled.
+     */
+    if (isListening) {
+      listenTimer = setTimeout(pollListen, 2000);
+    }
+  }
+
+  /*
+   * Attach all UI handlers.
+   */
+  function setupUI() {
+    /*
+     * INIT
+     */
+    const btnInit = document.getElementById("btnInit");
+
+    if (btnInit) {
+      btnInit.onclick = safe(() => {
+        const result = call(SafeMassage.init);
+
+        if (!result) {
+          return log(
+            "[init]",
+            "no result returned"
+          );
+        }
+
+        const {
+          id,
+          error
+        } = result;
+
+        if (error) {
+          return log("[init]", error);
+        }
+
+        if (!id) {
+          return log(
+            "[init]",
+            "initialization succeeded but no identity was returned"
+          );
+        }
+
+        const myId = document.getElementById("myId");
+
+        if (myId) {
+          myId.textContent = id;
+        }
+
+        log(
+          "[init] identity:",
+          id
+        );
+      });
+    }
+
+    /*
+     * CONNECT / REGISTER
+     */
+    const btnConnect =
+      document.getElementById("btnConnect");
+
+    if (btnConnect) {
+      btnConnect.onclick = safe(async () => {
+        const routerInput =
+          document.getElementById("routerUrl");
+
+        const routerUrl =
+          routerInput
+            ? routerInput.value.trim()
+            : "";
+
+        if (!routerUrl) {
+          return log(
+            "[relay]",
+            "enter a router URL first"
+          );
+        }
+
+        if (
+          typeof SafeMassage === "undefined" ||
+          !SafeMassage.relay
+        ) {
+          return log(
+            "[relay]",
+            "Safe Massage relay module is not available"
+          );
+        }
+
+        if (
+          typeof SafeMassage.relay.connectWorker !==
+          "function"
+        ) {
+          return log(
+            "[relay.connectWorker]",
+            "function is not available"
+          );
+        }
+
+        const res = call(
+          SafeMassage.relay.connectWorker,
+          routerUrl
+        );
+
+        if (res && res.error) {
+          return log(
+            "[relay.connectWorker]",
+            res.error
+          );
+        }
+
+        let reg;
+
+        try {
+          if (
+            typeof SafeMassage.relay.register !==
+            "function"
+          ) {
+            return log(
+              "[relay.register]",
+              "function is not available"
+            );
+          }
+
+          reg =
+            await SafeMassage.relay.register();
+        } catch (e) {
+          return log(
+            "[relay.register]",
+            e && e.message
+              ? e.message
+              : String(e)
+          );
+        }
+
+        if (!reg) {
+          return log(
+            "[relay.register]",
+            "no result"
+          );
+        }
+
+        if (reg.error) {
+          return log(
+            "[relay.register]",
+            reg.error
+          );
+        }
+
+        const relayStatus =
+          document.getElementById(
+            "relayStatus"
+          );
+
+        if (relayStatus) {
+          relayStatus.textContent =
+            "connected";
+        }
+
+        log(
+          "[relay] connected + registered:",
+          reg
+        );
+
+        log(
+          "[relay] click 'Start listening' to begin polling for offers/answers/messages"
+        );
+      });
+    }
+
+    /*
+     * CREATE OFFER
+     */
+    const btnOffer =
+      document.getElementById("btnOffer");
+
+    if (btnOffer) {
+      btnOffer.onclick = safe(() => {
+        const peerInput =
+          document.getElementById("peerId");
+
+        const peer =
+          peerInput
+            ? peerInput.value.trim()
+            : "";
+
+        if (!peer) {
+          return log(
+            "[offer]",
+            "enter a peer id first"
+          );
+        }
+
+        const result = call(
+          SafeMassage.createOffer,
+          peer
+        );
+
+        if (!result) {
+          return log(
+            "[createOffer]",
+            "no result"
+          );
+        }
+
+        const {
+          offer,
+          error
+        } = result;
+
+        if (error) {
+          return log(
+            "[createOffer]",
+            error
+          );
+        }
+
+        if (!offer) {
+          return log(
+            "[createOffer]",
+            "no offer returned"
+          );
+        }
+
+        if (
+          !SafeMassage.relay ||
+          typeof SafeMassage.relay.sendOffer !==
+            "function"
+        ) {
+          return log(
+            "[relay.sendOffer]",
+            "function is not available"
+          );
+        }
+
+        const sent = call(
+          SafeMassage.relay.sendOffer,
+          peer,
+          offer
+        );
+
+        if (sent && sent.error) {
+          return log(
+            "[relay.sendOffer]",
+            sent.error
+          );
+        }
+
+        log(
+          "[offer] sent to",
+          peer
+        );
+      });
+    }
+
+    /*
+     * SEND MESSAGE
+     */
+    const btnSend =
+      document.getElementById("btnSend");
+
+    if (btnSend) {
+      btnSend.onclick = safe(() => {
+        const peerInput =
+          document.getElementById("chatPeer");
+
+        const textInput =
+          document.getElementById("chatText");
+
+        const peer =
+          peerInput
+            ? peerInput.value.trim()
+            : "";
+
+        const text =
+          textInput
+            ? textInput.value
+            : "";
+
+        if (!peer || !text) {
+          return log(
+            "[send]",
+            "need a peer and a message"
+          );
+        }
+
+        const result = call(
+          SafeMassage.encrypt,
+          peer,
+          text
+        );
+
+        if (!result) {
+          return log(
+            "[encrypt]",
+            "no result"
+          );
+        }
+
+        const {
+          ciphertext,
+          error
+        } = result;
+
+        if (error) {
+          return log(
+            "[encrypt]",
+            error
+          );
+        }
+
+        if (!ciphertext) {
+          return log(
+            "[encrypt]",
+            "no ciphertext returned"
+          );
+        }
+
+        if (
+          !SafeMassage.relay ||
+          typeof SafeMassage.relay.sendMessage !==
+            "function"
+        ) {
+          return log(
+            "[relay.sendMessage]",
+            "function is not available"
+          );
+        }
+
+        const sent = call(
+          SafeMassage.relay.sendMessage,
+          peer,
+          ciphertext
+        );
+
+        if (sent && sent.error) {
+          return log(
+            "[relay.sendMessage]",
+            sent.error
+          );
+        }
+
+        log(
+          "[send] ->",
+          peer,
+          ":",
+          text
+        );
+
+        if (textInput) {
+          textInput.value = "";
+        }
+      });
+    }
+
+    /*
+         * START / STOP LISTENING
+         */
+        const btnListen =
+          document.getElementById("btnListen");
+
+        if (btnListen) {
+          btnListen.onclick = safe(() => {
+            /*
+             * STOP
+             */
+            if (isListening) {
+              isListening = false;
+
+              if (listenTimer !== null) {
+                clearTimeout(listenTimer);
+                listenTimer = null;
+              }
+
+              const listenStatus =
+                document.getElementById(
+                  "listenStatus"
+                );
+
+              if (listenStatus) {
+                listenStatus.textContent =
+                  "stopped";
+              }
+
+              btnListen.textContent =
+                "Start listening";
+
+              log(
+                "[listen] stopped"
+              );
+
+              return;
+            }
+
+            /*
+             * START
+             */
+            if (
+              typeof SafeMassage === "undefined" ||
+              !SafeMassage.relay ||
+              typeof SafeMassage.relay.listen !==
+                "function"
+            ) {
+              return log(
+                "[listen]",
+                "SafeMassage.relay.listen is not available"
+              );
+            }
+
+            isListening = true;
+
+            const listenStatus =
+              document.getElementById(
+                "listenStatus"
+              );
+
+            if (listenStatus) {
+              listenStatus.textContent =
+                "listening...";
+            }
+
+            btnListen.textContent =
+              "Stop listening";
+
+            log(
+              "[listen] started"
+            );
+
+            pollListen();
+          });
+        }
+
+        /*
+         * MULTI-MESSAGE CONTEXT
+         */
+        const btnCreateCtx =
+          document.getElementById("btnCreateCtx");
+        if (btnCreateCtx) {
+          btnCreateCtx.onclick = safe(() => {
+            const nameInput =
+              document.getElementById("ctxName");
+            const name = nameInput
+              ? nameInput.value.trim()
+              : "";
+            if (!name) {
+              return log("[context]", "enter a context name");
+            }
+            if (
+              typeof SafeMassage === "undefined" ||
+              !SafeMassage.context ||
+              typeof SafeMassage.context.createContext !==
+                "function"
+            ) {
+              return log(
+                "[context.createContext]",
+                "not available"
+              );
+            }
+            const result = call(
+              SafeMassage.context.createContext,
+              name
+            );
+            if (result && result.error) {
+              return log("[context.createContext]", result.error);
+            }
+            log(
+              "[context.createContext]",
+              "created:",
+              result
+            );
+            if (nameInput) {
+              nameInput.value = "";
+            }
+            if (result && result.context_id) {
+              const ctxId =
+                document.getElementById("ctxId");
+              if (ctxId) {
+                ctxId.value = result.context_id;
+              }
+            }
+          });
+        }
+
+        const btnListCtx =
+          document.getElementById("btnListCtx");
+        if (btnListCtx) {
+          btnListCtx.onclick = safe(() => {
+            if (
+              typeof SafeMassage === "undefined" ||
+              !SafeMassage.context ||
+              typeof SafeMassage.context.list !==
+                "function"
+            ) {
+              return log(
+                "[context.list]",
+                "not available"
+              );
+            }
+            const result = call(SafeMassage.context.list);
+            if (result && result.error) {
+              return log("[context.list]", result.error);
+            }
+            log("[context.list]", "contexts:", result);
+          });
+        }
+
+        const btnAddMember =
+          document.getElementById("btnAddMember");
+        if (btnAddMember) {
+          btnAddMember.onclick = safe(() => {
+            const ctxIdInput =
+              document.getElementById("ctxId");
+            const ctxPeerInput =
+              document.getElementById("ctxPeer");
+            const ctxId = ctxIdInput
+              ? ctxIdInput.value.trim()
+              : "";
+            const peerId = ctxPeerInput
+              ? ctxPeerInput.value.trim()
+              : "";
+            if (!ctxId || !peerId) {
+              return log(
+                "[context.addMember]",
+                "need context_id and peer_id"
+              );
+            }
+            if (
+              typeof SafeMassage.context.addMember !==
+                "function"
+            ) {
+              return log(
+                "[context.addMember]",
+                "not available"
+              );
+            }
+            const result = call(
+              SafeMassage.context.addMember,
+              ctxId,
+              peerId
+            );
+            if (result && result.error) {
+              return log("[context.addMember]", result.error);
+            }
+            log(
+              "[context.addMember]",
+              "added",
+              peerId,
+              "to",
+              ctxId
+            );
+          });
+        }
+
+        const btnExclude =
+          document.getElementById("btnExclude");
+        if (btnExclude) {
+          btnExclude.onclick = safe(() => {
+            const ctxIdInput =
+              document.getElementById("ctxId");
+            const ctxPeerInput =
+              document.getElementById("ctxPeer");
+            const ctxId = ctxIdInput
+              ? ctxIdInput.value.trim()
+              : "";
+            const peerId = ctxPeerInput
+              ? ctxPeerInput.value.trim()
+              : "";
+            if (!ctxId || !peerId) {
+              return log(
+                "[context.excludeMember]",
+                "need context_id and peer_id"
+              );
+            }
+            const result = call(
+              SafeMassage.context.excludeMember,
+              ctxId,
+              peerId
+            );
+            if (result && result.error) {
+              return log("[context.excludeMember]", result.error);
+            }
+            log(
+              "[context.excludeMember]",
+              "excluded",
+              peerId,
+              "from",
+              ctxId
+            );
+          });
+        }
+
+        const btnInclude =
+          document.getElementById("btnInclude");
+        if (btnInclude) {
+          btnInclude.onclick = safe(() => {
+            const ctxIdInput =
+              document.getElementById("ctxId");
+            const ctxPeerInput =
+              document.getElementById("ctxPeer");
+            const ctxId = ctxIdInput
+              ? ctxIdInput.value.trim()
+              : "";
+            const peerId = ctxPeerInput
+              ? ctxPeerInput.value.trim()
+              : "";
+            if (!ctxId || !peerId) {
+              return log(
+                "[context.includeMember]",
+                "need context_id and peer_id"
+              );
+            }
+            const result = call(
+              SafeMassage.context.includeMember,
+              ctxId,
+              peerId
+            );
+            if (result && result.error) {
+              return log("[context.includeMember]", result.error);
+            }
+            log(
+              "[context.includeMember]",
+              "included",
+              peerId,
+              "in",
+              ctxId
+            );
+          });
+        }
+
+        /*
+         * mute / block / removeMember — same shape as exclude/include,
+         * different local policy.
+         */
+        const ctxPeerValue = () => {
+          const el = document.getElementById("ctxPeer");
+          return el ? el.value.trim() : "";
+        };
+        const ctxIdValue = () => {
+          const el = document.getElementById("ctxId");
+          return el ? el.value.trim() : "";
+        };
+
+        const memberOp = (id, fn, label) => {
+          const btn = document.getElementById(id);
+          if (!btn) return;
+          btn.onclick = safe(() => {
+            const ctxId = ctxIdValue();
+            const peerId = ctxPeerValue();
+            if (!ctxId || !peerId) {
+              return log("[context." + label + "]", "need context_id and peer_id");
+            }
+            const result = call(fn, ctxId, peerId);
+            if (result && result.error) {
+              return log("[context." + label + "]", result.error);
+            }
+            log("[context." + label + "]", label, peerId, "in", ctxId);
+          });
+        };
+        memberOp("btnMuteMember", SafeMassage.context.muteMember, "mute");
+        memberOp("btnBlockMember", SafeMassage.context.blockMember, "block");
+        memberOp("btnRemoveMember", SafeMassage.context.removeMember, "removeMember");
+
+        const btnRenameCtx =
+          document.getElementById("btnRenameCtx");
+        if (btnRenameCtx) {
+          btnRenameCtx.onclick = safe(() => {
+            const ctxId = ctxIdValue();
+            const nameInput = document.getElementById("ctxRename");
+            const newName = nameInput ? nameInput.value.trim() : "";
+            if (!ctxId || !newName) {
+              return log("[context.rename]", "need context_id and new_name");
+            }
+            if (
+              typeof SafeMassage.context.rename !== "function"
+            ) {
+              return log("[context.rename]", "not available");
+            }
+            const result = call(SafeMassage.context.rename, ctxId, newName);
+            if (result && result.error) {
+              return log("[context.rename]", result.error);
+            }
+            log(
+              "[context.rename]",
+              "renamed to",
+              result.display_name,
+              "(v" + result.version + ")"
+            );
+          });
+        }
+
+        const btnShowCtx = document.getElementById("btnShowCtx");
+        if (btnShowCtx) {
+          btnShowCtx.onclick = safe(() => {
+            const ctxId = ctxIdValue();
+            if (!ctxId) {
+              return log("[context.show]", "need context_id");
+            }
+            if (typeof SafeMassage.context.show !== "function") {
+              return log("[context.show]", "not available");
+            }
+            const result = call(SafeMassage.context.show, ctxId);
+            if (result && result.error) {
+              return log("[context.show]", result.error);
+            }
+            log("[context.show]", result);
+          });
+        }
+
+        const btnDropCtx = document.getElementById("btnDropCtx");
+        if (btnDropCtx) {
+          btnDropCtx.onclick = safe(() => {
+            const ctxId = ctxIdValue();
+            if (!ctxId) {
+              return log("[context.drop]", "need context_id");
+            }
+            if (typeof SafeMassage.context.drop !== "function") {
+              return log("[context.drop]", "not available");
+            }
+            const result = call(SafeMassage.context.drop, ctxId);
+            if (result && result.error) {
+              return log("[context.drop]", result.error);
+            }
+            log("[context.drop]", "dropped", ctxId);
+          });
+        }
+
+        const btnListMembers =
+          document.getElementById("btnListMembers");
+        if (btnListMembers) {
+          btnListMembers.onclick = safe(() => {
+            const ctxIdInput =
+              document.getElementById("ctxId");
+            const ctxId = ctxIdInput
+              ? ctxIdInput.value.trim()
+              : "";
+            if (!ctxId) {
+              return log(
+                "[context.listMembers]",
+                "need context_id"
+              );
+            }
+            const result = call(
+              SafeMassage.context.listMembers,
+              ctxId
+            );
+            if (result && result.error) {
+              return log("[context.listMembers]", result.error);
+            }
+            log("[context.listMembers]", "members:", result);
+          });
+        }
+
+        const btnGetEffective =
+          document.getElementById("btnGetEffective");
+        if (btnGetEffective) {
+          btnGetEffective.onclick = safe(() => {
+            const ctxIdInput =
+              document.getElementById("ctxId");
+            const ctxId = ctxIdInput
+              ? ctxIdInput.value.trim()
+              : "";
+            if (!ctxId) {
+              return log(
+                "[context.getEffectiveRecipients]",
+                "need context_id"
+              );
+            }
+            const result = call(
+              SafeMassage.context.getEffectiveRecipients,
+              ctxId
+            );
+            if (result && result.error) {
+              return log("[context.getEffectiveRecipients]", result.error);
+            }
+            log(
+              "[context.getEffectiveRecipients]",
+              "effective:",
+              result
+            );
+          });
+        }
+
+        const btnSendMulti =
+          document.getElementById("btnSendMulti");
+        if (btnSendMulti) {
+          btnSendMulti.onclick = safe(() => {
+            const ctxIdInput =
+              document.getElementById("ctxId");
+            const msgInput =
+              document.getElementById("ctxMsg");
+            const ctxId = ctxIdInput
+              ? ctxIdInput.value.trim()
+              : "";
+            const msg = msgInput
+              ? msgInput.value
+              : "";
+            if (!ctxId || !msg) {
+              return log(
+                "[context.sendMulti]",
+                "need context_id and message"
+              );
+            }
+            const result = call(
+              SafeMassage.context.sendMulti,
+              ctxId,
+              msg
+            );
+            if (result && result.error) {
+              return log("[context.sendMulti]", result.error);
+            }
+            log(
+              "[context.sendMulti]",
+              "message_id:",
+              result.message_id,
+              "sent:",
+              result.sent,
+              "pending:",
+              result.pending,
+              "failed:",
+              result.failed,
+              "deliveries:",
+              result.deliveries
+            );
+            if (msgInput) {
+              msgInput.value = "";
+            }
+          });
+        }
+
+    /*
+     * UI initialization completed.
+     */
+    log("[ui] ready");
+  }
+
+  /*
+   * Global browser error handler.
+   *
+   * This catches errors that escape the local safe()
+   * wrappers.
+   */
+  window.addEventListener(
+    "error",
+    (e) => {
+      log(
+        "[window error]",
+        e && e.message
+          ? e.message
+          : String(e)
+      );
+
+      console.error(
+        "[window error]",
+        e
+      );
+    }
+  );
+
+  /*
+   * Catch rejected promises that nobody awaited.
+   */
+  window.addEventListener(
+    "unhandledrejection",
+    (e) => {
+      const reason =
+        e && e.reason
+          ? e.reason
+          : e;
+
+      log(
+        "[unhandled rejection]",
+        reason &&
+        reason.message
+          ? reason.message
+          : String(reason)
+      );
+
+      console.error(
+        "[unhandled rejection]",
+        reason
+      );
+    }
+  );
+
+  /*
+   * Start Go WASM.
+   */
+  const go = new Go();
+
+  log("[wasm] loading...");
+
+  WebAssembly.instantiateStreaming(
+    fetch("wasm/safemassage.wasm"),
+    go.importObject
+  )
+    .then((result) => {
+      /*
+       * Start the Go runtime.
+       *
+       * go.run() returns a Promise because the Go runtime
+       * continues executing after the WASM instance starts.
+       */
+      go.run(result.instance);
+
+      log("[wasm] loaded");
+
+      /*
+       * Give the Go runtime a chance to expose Safe Massage
+       * before wiring the UI.
+       */
+      setTimeout(() => {
+        if (
+          typeof SafeMassage === "undefined"
+        ) {
+          log(
+            "[wasm]",
+            "WASM loaded, but SafeMassage global was not exposed"
+          );
+          return;
+        }
+
+        log(
+          "[wasm]",
+          "Safe Massage API detected"
+        );
+
+        setupUI();
+      }, 0);
+    })
+    .catch((error) => {
+      log(
+        "[wasm load failed]",
+        error &&
+        error.message
+          ? error.message
+          : String(error)
+      );
+
+      console.error(
+        "[wasm load failed]",
+        error
+      );
+    });
+</script>
+```
+
+</body>
+
+</html>
