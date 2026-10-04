@@ -2,6 +2,10 @@ module github.com/AMISEF/safe-massage
 
 go 1.25.0
 
+replace github.com/AMISEF/AmiseWire => ./third_party/amisewire
+
+tool github.com/AMISEF/AmiseWire/cmd/bingen
+
 require (
 	github.com/chzyer/readline v1.5.1
 	github.com/cloudflare/circl v1.6.3

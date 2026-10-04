@@ -213,7 +213,7 @@ is appended after it. Frames are sent without amisewire's `WrapPacket` envelope
 After changing the tags on `SecureMessage`, regenerate the marshal code:
 
 ```bash
-go run github.com/AMISEF/AmiseWire/cmd/bingen
+go tool bingen -type=SecureMessage crypto/kex_hybrid.go
 ```
 
 That rewrites `crypto/kex_hybrid_amisewire.go` in place. Field IDs are the wire
@@ -229,7 +229,11 @@ go build ./cmd/safemassage
 go build -o safemassage.exe ./cmd/safemassage
 ```
 
-Requires Go 1.25+ (see `go.mod`). Dependencies are managed via `go.mod`.
+Requires Go 1.25+ (see `go.mod`). All library dependencies and the `bingen`
+generator are included in `vendor/`; Go uses these local copies by default.
+No `go get`, `go install`, or module download is needed to build the CLI or
+WebAssembly target. See [Offline builds and dependencies](docs/offline-build.md)
+for building with downloads disabled and maintaining the local libraries.
 
 ### Prebuilt binaries
 

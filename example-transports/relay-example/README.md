@@ -26,6 +26,12 @@ opaque bytes the core encrypted.
 
 ## Build
 
+The amisewire library is included in `vendor/`, so these commands need no module
+downloads. Keep `vendor/` when copying this template. The local `replace` points
+to `../../third_party/amisewire` for maintenance inside Safe Massage; if you move
+the template and want to regenerate its vendor directory, update that path to
+your local amisewire source first.
+
 ```bash
 go build -o relay-example .            # entry matches manifest.json
 # Windows: go build -o relay-example.exe .  (and set manifest "entry" to relay-example.exe)

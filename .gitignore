@@ -36,6 +36,9 @@ web/wasm/
 
 # identity / session state files (e.g. <peerID>.json), not project config
 *.json
+!vendor/**/*.json
+!example-transports/relay-example/vendor/**/*.json
+!third_party/amisewire/**/*.json
 *.zip
 *.np
 *.ntx
@@ -51,3 +54,6 @@ dist-release/
 /.claude/
 /CLAUDE.md
 /graphify-out/
+
+# Local compiler and isolated caches used to verify offline builds.
+/.offline-tools/

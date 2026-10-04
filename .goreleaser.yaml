@@ -16,13 +16,18 @@ version: 2
 project_name: safemassage
 before:
   hooks:
-    - go mod tidy
+    - go list -mod=vendor ./...
 builds:
   - id: safemassage
     main: ./cmd/safemassage
     binary: safemassage
     env:
       - CGO_ENABLED=0
+      - GOPROXY=off
+      - GOSUMDB=off
+      - GOTOOLCHAIN=local
+    flags:
+      - -mod=vendor
     ldflags:
       - -s -w
       - -X github.com/AMISEF/safe-massage/internal/buildinfo.Version={{.Version}}

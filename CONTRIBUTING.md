@@ -45,6 +45,8 @@ orchestration with no crypto decisions. Full map: `README.md`.
 ## Prerequisites
 
 - **Go 1.25+** (see `go.mod`).
+- All required library sources are included in `vendor/`; building and testing
+  needs no external package installation. See [offline-build.md](docs/offline-build.md).
 - **Python 3** (stdlib only) for `test.py`.
 - Optional: `python3 -m http.server` for serving the wasm demo; a Cloudflare
   Worker / S3 relay URL only if you touch `worker`/`proxy` paths
@@ -84,14 +86,16 @@ or build output — all are gitignored for a reason (they hold keys).
    stay payload-opaque; CLI/shell code stays orchestration-only.
 4. **Test like CI does** (see `.github/workflows/ci.yml`):
    ```bash
-   go mod tidy && git diff --exit-code go.mod go.sum
-   gofmt -l .
+   export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor
+   git ls-files '*.go' ':!:vendor/**' ':!:third_party/**' ':!:example-transports/relay-example/vendor/**' | xargs gofmt -l
    go vet ./...
    go build ./...
    go test ./... -v
    python test.py
    ```
-   All five must pass. `gofmt` failures and untidy `go.mod`/`go.sum` fail CI.
+   These checks must pass. CI also tests local amisewire, the relay example, the
+   WebAssembly build, and reproducible code generation. Deliberate dependency
+   updates must include regenerated vendor directories.
 5. **Document behavior:** update `README.md` CLI sections and the relevant
    `docs/*.md` (framing, groups, serialization, shell, transports, wasm)
    when flags, envelopes, stores, or flows change.
