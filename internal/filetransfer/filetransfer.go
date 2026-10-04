@@ -23,8 +23,8 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	Client "github.com/AMISEF/safe-massage/client"
 	"github.com/AMISEF/AmiseWire"
+	Client "github.com/AMISEF/safe-massage/client"
 )
 
 // MaxFilePlaintext caps file plaintext (8 MiB).

@@ -16,8 +16,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/AMISEF/safe-massage/internal/binstore"
 	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/safe-massage/internal/binstore"
 )
 
 // MemoryContextStore is an in-memory implementation of ContextStore for testing.

@@ -37,8 +37,8 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/AMISEF/safe-massage/internal/relay"
 	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/safe-massage/internal/relay"
 )
 
 // wireVersionV2 marks payloads that embed the signed context descriptor.

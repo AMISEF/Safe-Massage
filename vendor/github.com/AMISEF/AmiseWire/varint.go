@@ -1,3 +1,8 @@
+// Project: AmiseWire
+// Author:  AMISEF
+// Company: AMISEF STUDIO
+// License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+
 package amisewire
 
 // LEB128-style unsigned varint helpers. Used for field-length prefixes in

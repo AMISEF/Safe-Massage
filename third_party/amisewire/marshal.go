@@ -1,3 +1,8 @@
+// Project: AmiseWire
+// Author:  AMISEF
+// Company: AMISEF STUDIO
+// License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+
 package amisewire
 
 // Reflection-free hot path: implement these interfaces on your packet

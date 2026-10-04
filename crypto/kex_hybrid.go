@@ -18,8 +18,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/cloudflare/circl/sign/dilithium/mode3"
 	"github.com/AMISEF/AmiseWire"
+	"github.com/cloudflare/circl/sign/dilithium/mode3"
 	"github.com/mr-tron/base58"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/curve25519"

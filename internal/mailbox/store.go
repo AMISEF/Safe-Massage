@@ -29,8 +29,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AMISEF/safe-massage/internal/binstore"
 	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/safe-massage/internal/binstore"
 )
 
 const (

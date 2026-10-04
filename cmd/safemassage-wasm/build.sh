@@ -25,7 +25,7 @@ mkdir -p "$OUT_DIR"
 VERSION="${SAFEMASSAGE_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}"
 
 echo "[*] Building safemassage.wasm (version: $VERSION) ..."
-GOOS=js GOARCH=wasm go build \
+GOOS=js GOARCH=wasm go build -trimpath \
   -ldflags "-X github.com/AMISEF/safe-massage/internal/wasmbridge.buildVersion=$VERSION" \
   -o "$OUT_DIR/safemassage.wasm" ./cmd/safemassage-wasm
 

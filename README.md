@@ -1162,6 +1162,10 @@ Each layer is independently auditable and testable. The offline CLI exists preci
 | Company | AMISEF STUDIO |
 | License | Apache-2.0 — Copyright 2026 AMISEF STUDIO |
 
+AmiseWire, bundled with this project, is also authored by AMISEF and maintained
+by AMISEF STUDIO under Apache-2.0. See [NOTICE](NOTICE) and the
+[bundled dependency inventory](third_party/README.md) for ownership and licenses.
+
 ---
 
 > ⚠️ Safe Massage is a research-grade protocol system. It is not production-audited and is designed for experimentation in secure transport abstraction.

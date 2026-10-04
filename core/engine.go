@@ -20,9 +20,9 @@ import (
 	"crypto/rand"
 	"fmt"
 
+	"github.com/AMISEF/AmiseWire"
 	"github.com/AMISEF/safe-massage/crypto"
 	"github.com/cloudflare/circl/kem/kyber/kyber768"
-	"github.com/AMISEF/AmiseWire"
 	"github.com/mr-tron/base58"
 	"golang.org/x/crypto/ed25519"
 )

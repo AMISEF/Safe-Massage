@@ -12,11 +12,11 @@ Go, Python, Git, or a separate amisewire process to run.
 - `vendor/`: the libraries and tools used by the main Go module, including all
   required indirect dependencies and code for the supported operating systems.
   `vendor/modules.txt` records their exact versions and local replacements.
-- `third_party/amisewire/`: the complete amisewire module at upstream commit
-  `local`, including tests and `cmd/bingen`. This is the maintained source
-  for future amisewire customization. Its module path remains unchanged so
-  existing imports and generated code remain compatible. Both project modules
-  use a local `replace` directive pointing here.
+- `third_party/amisewire/`: the complete AmiseWire module by AMISEF / AMISEF STUDIO,
+  including tests and `cmd/bingen`. This is the maintained source for future
+  amisewire customization. Its module path is `github.com/AMISEF/AmiseWire`, and
+  both project modules use a local `replace` directive pointing here. Imports,
+  generated code, and vendor copies use that same module identity.
 - `example-transports/relay-example/vendor/`: the example's local amisewire copy.
   The example is a separate Go module, so it needs its own vendor directory when
   copied or built independently.

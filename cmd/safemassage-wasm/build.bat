@@ -37,7 +37,7 @@ echo [*] Building safemassage.wasm (version: %VERSION%) ...
 set "GOOS=js"
 set "GOARCH=wasm"
 
-go build -ldflags "-X github.com/AMISEF/safe-massage/internal/wasmbridge.buildVersion=%VERSION%" -o "%OUT_DIR%\safemassage.wasm" .\cmd\safemassage-wasm
+go build -trimpath -ldflags "-X github.com/AMISEF/safe-massage/internal/wasmbridge.buildVersion=%VERSION%" -o "%OUT_DIR%\safemassage.wasm" .\cmd\safemassage-wasm
 
 if errorlevel 1 (
     echo [!] Failed to build safemassage.wasm.

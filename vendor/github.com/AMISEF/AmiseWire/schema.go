@@ -1,3 +1,8 @@
+// Project: AmiseWire
+// Author:  AMISEF
+// Company: AMISEF STUDIO
+// License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+
 // Package amisewire implements a compact, embedded-friendly binary wire
 // format for tagged key/value style packets.
 //

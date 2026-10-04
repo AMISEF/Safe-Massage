@@ -1,5 +1,9 @@
 # Contributing to Safe Massage
 
+Development attribution uses **AMISEF** and **AMISEF STUDIO**. See
+[development identity](docs/development-identity.md) for Git identity and release
+build settings.
+
 Thanks for stopping by. Safe Massage is a research-grade hybrid post-quantum
 messaging protocol runtime in Go — not a chat app. The most valuable
 contributions are careful, well-tested changes to the protocol core,
@@ -58,7 +62,7 @@ orchestration with no crypto decisions. Full map: `README.md`.
 git clone https://github.com/AMISEF/safe-massage.git
 cd Safe Massage
 
-go build ./cmd/safemassage        # or: go build -o safemassage.exe ./cmd/safemassage
+go build -trimpath ./cmd/safemassage        # or: go build -trimpath -o safemassage.exe ./cmd/safemassage
 go vet ./...
 go test ./... -v
 python test.py                # offline offer→accept→finish→encrypt→decrypt suite
@@ -131,7 +135,7 @@ or build output — all are gitignored for a reason (they hold keys).
   shipped schema) — IDs are the wire contract. After legitimate tag changes,
   regenerate with:
   ```bash
-  go run github.com/AMISEF/AmiseWire/cmd/bingen
+  go tool bingen
   ```
   and note the compat impact in the PR and `docs/serialization.md`.
 - Handshake/transcript strings (e.g. `ML-KEM-ECC-Hybrid-Transcript-v1`),

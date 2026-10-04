@@ -1,4 +1,8 @@
-# amisewire
+# AmiseWire
+
+- Author: AMISEF
+- Company: AMISEF STUDIO
+- Copyright 2026 AMISEF STUDIO. Licensed under Apache-2.0.
 
 AmiseWire serializes Go structs into a compact binary format optimized
 for embedded devices and low-bandwidth links, plus a code generator so
@@ -157,4 +161,4 @@ edge cases, adversarial/malformed payloads, and the generator itself.
 
 ## License
 
-Apache — see [LICENSE](LICENSE).
+Apache-2.0 — Copyright 2026 AMISEF STUDIO. See [LICENSE](LICENSE).

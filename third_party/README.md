@@ -1,24 +1,29 @@
-# Third-party source provenance
+# Bundled dependencies
 
-Safe Massage includes third-party source to make its builds independent of
-external library downloads. These libraries retain their original authorship,
-module names, licenses, and copyright notices. No cryptographic algorithm or
-wire format was changed as part of this import.
+Safe Massage and its bundled AmiseWire library are authored by AMISEF and
+maintained by AMISEF STUDIO. Copyright 2026 AMISEF STUDIO. Both are licensed
+under Apache-2.0. The bundled source makes builds independent of external
+library downloads.
 
-## amisewire
+Other libraries retain their original authorship, module names, licenses, and
+copyright notices. Their licenses apply to their respective source files.
 
-- Upstream: https://github.com/AMISEF/AmiseWire
-- Commit: `local`
-- Original module version: `v0.0.0`
-- Original Go module checksum:
-  `local-source`
+## AmiseWire
+
+- Author: AMISEF.
+- Company: AMISEF STUDIO.
+- Copyright: 2026 AMISEF STUDIO.
+- Module: `github.com/AMISEF/AmiseWire`.
+- Local module version: `v0.0.0` (resolved through the local replacement).
 - Source: `amisewire/` (complete module, including the generator and tests).
 - License: [Apache-2.0](amisewire/LICENSE).
 
-The downloaded module archive matched the recorded Go checksum, and its files
-matched the source imported from that commit. The local module is selected by
-`replace` directives in both Safe Massage and the relay example; its runtime and
-generator are also copied into the main vendor directory.
+The local module is selected by `replace` directives in both Safe Massage and
+the relay example; its runtime and generator are also copied into the main
+vendor directory under `github.com/AMISEF/AmiseWire`. No published module or
+external repository is needed to build it. The module identity and ownership
+notices use AMISEF and AMISEF STUDIO throughout the source and vendor copies.
+These changes preserve the cryptographic algorithms and wire format.
 
 ## Other included modules
 

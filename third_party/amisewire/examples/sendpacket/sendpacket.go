@@ -1,3 +1,8 @@
+// Project: AmiseWire
+// Author:  AMISEF
+// Company: AMISEF STUDIO
+// License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+
 // Package sendpacket is a worked example of a amisewire packet type. The
 // struct below is what you'd hand-write and tag; sendpacket_amisewire.go
 // in this same directory is what `bingen -type=SendPacket sendpacket.go`

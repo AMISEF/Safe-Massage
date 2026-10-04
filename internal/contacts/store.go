@@ -19,8 +19,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/AMISEF/safe-massage/internal/binstore"
 	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/safe-massage/internal/binstore"
 )
 
 // storeFile is the on-disk location of the global contacts book (amisewire

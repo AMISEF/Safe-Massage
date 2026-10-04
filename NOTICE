@@ -1,0 +1,11 @@
+Safe Massage and AmiseWire
+Author: AMISEF
+Company: AMISEF STUDIO
+Copyright 2026 AMISEF STUDIO
+
+Safe Massage and the bundled AmiseWire source are licensed under the
+Apache License, Version 2.0. See LICENSE and third_party/amisewire/LICENSE.
+
+The other bundled dependencies retain their respective licenses and
+copyright notices. See third_party/README.md and the license and notice
+files included alongside their vendored source.
