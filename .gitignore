@@ -46,3 +46,8 @@ web/wasm/
 # Release-only generated staging files. Never commit them.
 dist-wasm/
 dist-release/
+
+# Local assistant configuration and generated code analysis
+/.claude/
+/CLAUDE.md
+/graphify-out/
