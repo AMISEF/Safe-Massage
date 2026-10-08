@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Cargo's source checksums cover exact package bytes, including line endings.
+rust/pqc/vendor/** -text
+
+# Keep the embedded Rust guest byte-for-byte reproducible on every platform.
+internal/pqc/pqc.wasm binary

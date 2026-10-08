@@ -1,0 +1,22 @@
+[package]
+name = "safe-massage-dilithium"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Local deterministic, bounded Dilithium3 round-3 reference implementation"
+autotests = false
+autobenches = false
+autoexamples = false
+
+[features]
+default = []
+# These names describe the upstream cfg blocks; alternative modes are rejected.
+aes = []
+mode2 = []
+mode5 = []
+random_signing = []
+
+[lib]
+crate-type = ["rlib"]

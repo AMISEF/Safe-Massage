@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/AMISEF/safe-massage)](https://github.com/AMISEF/safe-massage/releases)
 
-> A hybrid post-quantum cryptographic messaging protocol runtime, written in Go.
+> A hybrid post-quantum cryptographic messaging protocol runtime with Rust post-quantum primitives and a Go protocol engine.
 
 Safe Massage is **not** a chat application. It is a research-grade **cryptographic execution engine** — a protocol runtime that handles end-to-end encrypted messaging over multiple untrusted transport backends. The focus is architectural: clean separation between cryptography, protocol logic, and transport uncertainty.
 
@@ -46,6 +46,9 @@ internal/
     proxy/          → S3/proxy adapter
   session/          → Session state helpers
   wasmbridge/       → JS <-> Go bridge powering the browser build (one file per concern)
+  pqc/              → Go bridge to the embedded Rust post-quantum WebAssembly guest
+
+rust/pqc/           → Rust Kyber768 / Dilithium3 backend, pinned sources and vendored crates
 
 web/                → Browser demo (index.html) that loads the wasm bundle
 ```
@@ -73,7 +76,7 @@ envelopes) differs per transport; see [Wire Formats](#wire-formats) below.
 Each peer has a long-term identity composed of:
 
 - **Ed25519** keypair — classical signing, used for handshake signature verification
-- **Dilithium3 (ML-DSA)** keypair — post-quantum signing (CIRCL mode3)
+- **Dilithium3** keypair — post-quantum signing (round 3, implemented in Rust)
 - Canonical **Peer ID** = `base58( Ed25519Public ‖ SHA3-256(DilithiumPublic) )`
 
 The Peer ID is stable across sessions and encodes both classical and post-quantum identity material.
@@ -83,11 +86,19 @@ The Peer ID is stable across sessions and encodes both classical and post-quantu
 Each session generates fresh ephemeral key material:
 
 - **X25519** — classical ECDH
-- **Kyber768** — post-quantum KEM (CRYSTALS-Kyber, NIST Level 3)
+- **Kyber768** — post-quantum KEM (CRYSTALS-Kyber round 3, implemented in Rust)
 
 Hybrid shared secret: `X25519_shared ‖ Kyber_shared_secret`
 
 Breaking either primitive independently is insufficient to compromise the session.
+
+These are the existing round 3 algorithms, retained for compatibility with stored
+keys and existing peers. They are not the standardized ML-KEM / ML-DSA algorithms
+and this project does not claim FIPS conformance. The Rust backend runs as an
+embedded WebAssembly module through a pure-Go runtime, including in the browser
+build. CIRCL is retained only as an independent compatibility oracle in tests.
+See [Rust post-quantum backend](docs/pqc-rust.md) for boundaries, build commands,
+compatibility checks and security limitations.
 
 ### Key Derivation
 
@@ -232,7 +243,9 @@ go build -o safemassage.exe ./cmd/safemassage
 Requires Go 1.25+ (see `go.mod`). All library dependencies and the `bingen`
 generator are included in `vendor/`; Go uses these local copies by default.
 No `go get`, `go install`, or module download is needed to build the CLI or
-WebAssembly target. See [Offline builds and dependencies](docs/offline-build.md)
+WebAssembly target. The compiled Rust PQC guest is checked in, so these builds
+require no Rust compiler. Rebuilding that guest uses the pinned Rust toolchain
+and locally vendored Cargo dependencies. See [Offline builds and dependencies](docs/offline-build.md)
 for building with downloads disabled and maintaining the local libraries.
 
 ### Prebuilt binaries
@@ -1088,6 +1101,15 @@ The harness covers:
 - **Ratchet advancement** — forward secrecy verified across message sequences
 
 The test runner extracts results from the JSON stdout of each command and asserts on `data.message`, `data.sender`, and error conditions.
+
+The Rust PQC backend also has Rust unit tests and Go differential tests against
+CIRCL for key encoding, encapsulation/decapsulation and signature compatibility.
+CI checks Rust formatting, clippy, offline locked WASI tests, deterministic guest
+rebuilding, Go race detection, bounded differential fuzzing, and Go/CLI builds on Linux and Windows. It also
+executes PQC/protocol unit tests under JavaScript WebAssembly with Node 24. Commands
+and the scope of these checks are documented in [docs/pqc-rust.md](docs/pqc-rust.md).
+The dated results and dependency advisory warning are recorded in
+[docs/pqc-validation.md](docs/pqc-validation.md).
 
 ---
 

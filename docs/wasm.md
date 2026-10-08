@@ -96,10 +96,13 @@ split as identity.
 ```
 
 Requires a Go toolchain with `GOOS=js GOARCH=wasm` support (Go 1.25, same
-as `go.mod`). Everything the wasm build pulls in (`circl`, `x/crypto`,
-`mr-tron/base58`, `AMISEF/amisewire`) is pure Go — no cgo, no
-platform syscalls beyond what `syscall/js` (and, transitively, `fetch`
-via `net/http`) provides.
+as `go.mod`). The Go dependency graph (`wazero`, `x/crypto`, `mr-tron/base58`,
+`AMISEF/amisewire`) is pure Go and does not require cgo. Kyber768 and Dilithium3
+run in the checked-in Rust guest at `internal/pqc/pqc.wasm`; wazero interprets
+that guest inside the outer Go WebAssembly instance. The Rust guest imports
+no browser, WASI, operating-system or networking APIs. The browser build uses
+the same guest as the CLI and requires only Go to build. Rebuilding the guest
+is a separate maintenance step; see [pqc-rust.md](pqc-rust.md).
 
 ## Loading it
 

@@ -19,7 +19,7 @@ import (
 	"strings"
 
 	"github.com/AMISEF/AmiseWire"
-	"github.com/cloudflare/circl/sign/dilithium/mode3"
+	"github.com/AMISEF/safe-massage/internal/pqc"
 	"github.com/mr-tron/base58"
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/curve25519"
@@ -137,32 +137,35 @@ func (sp *SecurePeer) PqcPubBytes() []byte {
 }
 
 func GenerateDilithiumKeyPair() (privBytes []byte, pubBytes []byte) {
-	scheme := mode3.Scheme()
-	pub, priv, err := scheme.GenerateKey()
+	privBytes, pubBytes, err := GenerateDilithiumKeyPairWithError()
 	if err != nil {
 		panic(err)
 	}
-	privB, _ := priv.MarshalBinary()
-	pubB, _ := pub.MarshalBinary()
-	return privB, pubB
+	return privBytes, pubBytes
+}
+
+// GenerateDilithiumKeyPairWithError creates a Rust-backed Dilithium3 identity
+// and reports entropy or backend failures without panicking.
+func GenerateDilithiumKeyPairWithError() (privBytes, pubBytes []byte, err error) {
+	pubBytes, privBytes, err = pqc.DilithiumKeyPair()
+	return privBytes, pubBytes, err
 }
 
 func DilithiumSign(privBytes, message []byte) []byte {
-	scheme := mode3.Scheme()
-	priv, err := scheme.UnmarshalBinaryPrivateKey(privBytes)
+	sig, err := DilithiumSignWithError(privBytes, message)
 	if err != nil {
-		panic(fmt.Sprintf("dilithium unmarshal private key: %v", err))
+		panic(err)
 	}
-	return scheme.Sign(priv, message, nil)
+	return sig
+}
+
+// DilithiumSignWithError rejects malformed packed keys and oversized messages.
+func DilithiumSignWithError(privBytes, message []byte) ([]byte, error) {
+	return pqc.Sign(privBytes, message)
 }
 
 func DilithiumVerify(pubBytes, message, sig []byte) bool {
-	scheme := mode3.Scheme()
-	pub, err := scheme.UnmarshalBinaryPublicKey(pubBytes)
-	if err != nil {
-		return false
-	}
-	return scheme.Verify(pub, message, sig, nil)
+	return pqc.Verify(pubBytes, message, sig)
 }
 
 // DerivePeerID builds the canonical peer ID using Base58:
@@ -192,6 +195,12 @@ func (sp *SecurePeer) GetSign(offerID []byte, recipientID []byte) []byte {
 func (sp *SecurePeer) GetDilithiumSign(offerID []byte, recipientID []byte) []byte {
 	msg := sp.buildSignMessage(offerID, recipientID)
 	return DilithiumSign(sp.PqcSignPrivate, msg)
+}
+
+// GetDilithiumSignWithError is used by the protocol engine so corrupt local
+// identity state returns an error instead of crashing a handshake.
+func (sp *SecurePeer) GetDilithiumSignWithError(offerID, recipientID []byte) ([]byte, error) {
+	return DilithiumSignWithError(sp.PqcSignPrivate, sp.buildSignMessage(offerID, recipientID))
 }
 
 // buildSignMessage is the single source of truth for what gets signed.
@@ -295,6 +304,18 @@ func (sp *SecurePeer) Handshake(
 		return fmt.Errorf("❌ invalid identity public key length: got %d, want %d",
 			len(peerIdentityBytes), ed25519.PublicKeySize)
 	}
+	if len(peerKyberPublicBytes) != pqc.KyberPublicKeySize ||
+		len(peerDilithiumPublicBytes) != pqc.DilithiumPublicKeySize ||
+		len(peerDilithiumSig) != pqc.DilithiumSignatureSize ||
+		len(pqcSharedSecret) != pqc.SharedSecretSize {
+		return fmt.Errorf("invalid post-quantum handshake material length")
+	}
+	// Validate both classical agreements before committing any session state.
+	// A valid signature over a low-order ratchet key must not create a session.
+	dhShared, err := curve25519.X25519(sp.DhPrivate, peerDhPublicBytes)
+	if err != nil {
+		return fmt.Errorf("invalid ratchet public key: %w", err)
+	}
 
 	msg := bytes.Join([][]byte{
 		recipientId,
@@ -350,7 +371,6 @@ func (sp *SecurePeer) Handshake(
 
 	sp.RemoteDhPublic = peerDhPublicBytes
 
-	dhShared, _ := curve25519.X25519(sp.DhPrivate, sp.RemoteDhPublic)
 	matReader := hkdf.New(sha256.New, dhShared, sp.RootKey, []byte("ratchet-root"))
 	mat := make([]byte, 160)
 	io.ReadFull(matReader, mat)

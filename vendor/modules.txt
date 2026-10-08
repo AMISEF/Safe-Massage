@@ -1,3 +1,7 @@
+# github.com/AMISEF/AmiseWire v0.0.0 => ./third_party/amisewire
+## explicit; go 1.21
+github.com/AMISEF/AmiseWire
+github.com/AMISEF/AmiseWire/cmd/bingen
 # github.com/chzyer/readline v1.5.1
 ## explicit; go 1.15
 github.com/chzyer/readline
@@ -16,10 +20,6 @@ github.com/cloudflare/circl/sign/dilithium/mode3/internal
 github.com/cloudflare/circl/sign/internal/dilithium
 github.com/cloudflare/circl/sign/internal/dilithium/params
 github.com/cloudflare/circl/simd/keccakf1600
-# github.com/AMISEF/AmiseWire v0.0.0 => ./third_party/amisewire
-## explicit; go 1.21
-github.com/AMISEF/AmiseWire
-github.com/AMISEF/AmiseWire/cmd/bingen
 # github.com/fatih/color v1.19.0
 ## explicit; go 1.25.0
 github.com/fatih/color
@@ -50,6 +50,7 @@ github.com/tetratelabs/wazero
 github.com/tetratelabs/wazero/api
 github.com/tetratelabs/wazero/experimental
 github.com/tetratelabs/wazero/experimental/sys
+github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1
 github.com/tetratelabs/wazero/internal/descriptor
 github.com/tetratelabs/wazero/internal/engine/interpreter
 github.com/tetratelabs/wazero/internal/engine/wazevo
@@ -74,6 +75,7 @@ github.com/tetratelabs/wazero/internal/sysfs
 github.com/tetratelabs/wazero/internal/u32
 github.com/tetratelabs/wazero/internal/u64
 github.com/tetratelabs/wazero/internal/version
+github.com/tetratelabs/wazero/internal/wasip1
 github.com/tetratelabs/wazero/internal/wasm
 github.com/tetratelabs/wazero/internal/wasm/binary
 github.com/tetratelabs/wazero/internal/wasmdebug

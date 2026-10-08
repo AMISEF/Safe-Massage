@@ -4,8 +4,10 @@ All third-party library code needed to build and test Safe Massage is checked
 into this repository. Building the CLI, browser/WebAssembly target, local relay
 example, and amisewire generator requires no module downloads or external library
 installation. Go 1.25 or newer is still a build prerequisite; bundling compilers
-for each operating system is a separate task. The compiled CLI does not require
-Go, Python, Git, or a separate amisewire process to run.
+for each operating system is a separate task. The Rust post-quantum backend is
+compiled into the checked-in `internal/pqc/pqc.wasm` and embedded in Go builds.
+Normal Go builds require no Rust compiler. The compiled CLI does not require Go,
+Rust, Python, Git, or a separate amisewire process to run.
 
 ## Local source layout
 
@@ -20,6 +22,10 @@ Go, Python, Git, or a separate amisewire process to run.
 - `example-transports/relay-example/vendor/`: the example's local amisewire copy.
   The example is a separate Go module, so it needs its own vendor directory when
   copied or built independently.
+- `rust/pqc/`: Rust Kyber768 and Dilithium3 source, `Cargo.lock`, pinned Rust
+  toolchain and `.cargo/config.toml`. `rust/pqc/vendor/` contains Cargo dependency
+  source with license files and checksum records. The checked-in guest is rebuilt
+  from this source by `tools/build_pqc.py`.
 
 Go automatically uses the vendor directory for these modules. Import paths
 containing `github.com` or `golang.org` identify packages; they do not cause
@@ -63,9 +69,49 @@ builds and use. The browser assets use the `wasm_exec.js` from the installed Go
 compiler and include no CDN libraries. Serve them over a local HTTP server as
 described in [wasm.md](wasm.md).
 
-CI runs builds and tests with module and toolchain downloads disabled. The Go
-setup action and GitHub release uploads themselves still use GitHub's network;
-they are separate from building or running the program locally.
+CI runs Go builds and tests with module downloads disabled and Cargo checks in
+locked offline mode. Both use local dependency source. CI setup actions, installing
+the pinned Go/Rust compilers and target standard libraries, and GitHub release
+uploads still use the network; they are separate from building or running the
+program locally.
+
+## Rebuild and test the Rust post-quantum backend
+
+Maintainers need Python 3 and Rust 1.90.0 with `rustfmt`, `clippy`,
+`wasm32-unknown-unknown` and `wasm32-wasip1` installed. Install these components
+while online, or provide an already prepared toolchain for offline maintenance:
+
+```sh
+rustup toolchain install 1.90.0 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown --target wasm32-wasip1
+```
+
+On Windows, the GNU Rust host toolchain bundles the linker needed for Rust
+procedural macros; that host was used for local verification. The MSVC Rust host
+toolchain requires its usual Visual Studio build-tool prerequisites. The Rust
+guest itself contains no C implementation and uses the same WebAssembly target
+on either host.
+
+From the repository root:
+
+```sh
+python tools/build_pqc.py          # rebuild internal/pqc/pqc.wasm
+python tools/build_pqc.py --check  # compare with the checked-in guest; do not write it
+```
+
+Cargo commands must run from `rust/pqc/` so Cargo reads the vendored-source
+configuration in that directory. The lockfile and offline flags prevent silent
+dependency updates or downloads:
+
+```sh
+cd rust/pqc
+cargo +1.90.0 fmt --all -- --check
+cargo +1.90.0 clippy --workspace --locked --offline --target wasm32-unknown-unknown -- -D warnings
+```
+
+The Rust test executable targets WASI and uses the Go runner in
+`tools/wasm-runner/`, so no native C compiler or external WASI runtime is required.
+See [pqc-rust.md](pqc-rust.md) for complete test commands for POSIX and PowerShell,
+compatibility coverage and the guest's security boundaries.
 
 ## Customize amisewire locally
 

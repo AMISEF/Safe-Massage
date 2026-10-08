@@ -1,0 +1,15 @@
+/target/
+!/dilithium/.cargo_vcs_info.json
+!/kyber/.cargo_vcs_info.json
+# Original crate distribution extras retained locally for provenance only.
+/dilithium/.github/
+/dilithium/benches/
+/dilithium/pkg/
+/dilithium/tests/
+/dilithium/www/
+/dilithium/CHANGELOG.md
+/dilithium/Cargo.toml.orig
+/dilithium/dilithium.png
+/dilithium/README.md
+/dilithium/RELEASE.md
+/dilithium/rustfmt.toml

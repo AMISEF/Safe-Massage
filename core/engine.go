@@ -17,12 +17,11 @@
 package core
 
 import (
-	"crypto/rand"
 	"fmt"
 
 	"github.com/AMISEF/AmiseWire"
 	"github.com/AMISEF/safe-massage/crypto"
-	"github.com/cloudflare/circl/kem/kyber/kyber768"
+	"github.com/AMISEF/safe-massage/internal/pqc"
 	"github.com/mr-tron/base58"
 	"golang.org/x/crypto/ed25519"
 )
@@ -49,12 +48,10 @@ func (e *Engine) newPeer(
 	privX, pubX := crypto.GenerateX25519KeyPair()
 	dhPrivX, dhPubX := crypto.GenerateX25519KeyPair()
 
-	pqcPubObj, pqcPrivObj, err := kyber768.GenerateKeyPair(rand.Reader)
+	pqcPubBytes, pqcPrivBytes, err := pqc.KyberKeyPair()
 	if err != nil {
 		return nil, fmt.Errorf("kyber768 keygen: %w", err)
 	}
-	pqcPubBytes, _ := pqcPubObj.MarshalBinary()
-	pqcPrivBytes, _ := pqcPrivObj.MarshalBinary()
 
 	return &crypto.SecurePeer{
 		ExpectedPeerHash: expectedPeerHash,
@@ -100,6 +97,10 @@ func (e *Engine) CreateOffer(
 	}
 
 	offerId := crypto.GenerateOfferID()
+	dilithiumSignature, err := peer.GetDilithiumSignWithError(offerId, peerIdBytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("sign offer: %w", err)
+	}
 	offer := HandShakeOffer{
 		SenderId:      myId,
 		RecipientId:   peerIdBytes,
@@ -110,7 +111,7 @@ func (e *Engine) CreateOffer(
 		KyberPub:      peer.PqcPubBytes(),
 		DilithiumPub:  peer.PqcSignPublic,
 		Sign:          peer.GetSign(offerId, peerIdBytes),
-		DilithiumSign: peer.GetDilithiumSign(offerId, peerIdBytes),
+		DilithiumSign: dilithiumSignature,
 	}
 
 	offerWire, err = amisewire.MarshalFastID(&offer)
@@ -176,15 +177,11 @@ func (e *Engine) AcceptOffer(
 	responderPeer.SeenOffers[offerIDKey] = true
 
 	// KEM: encapsulate against initiator's Kyber768 public key.
-	scheme := kyber768.Scheme()
-	remoteKyberPub, err := scheme.UnmarshalBinaryPublicKey(offer.KyberPub)
-	if err != nil {
-		return "", nil, nil, fmt.Errorf("unmarshal kyber public key: %w", err)
-	}
-	ciphertext, sharedSecret, err := scheme.Encapsulate(remoteKyberPub)
+	ciphertext, sharedSecret, err := pqc.Encapsulate(offer.KyberPub)
 	if err != nil {
 		return "", nil, nil, fmt.Errorf("kyber encapsulate: %w", err)
 	}
+	defer clear(sharedSecret)
 
 	myIdBytes, _ := base58.Decode(myId)
 	if err = responderPeer.Handshake(
@@ -201,6 +198,10 @@ func (e *Engine) AcceptOffer(
 		return "", nil, nil, fmt.Errorf("invalid sender id encoding: %w", err)
 	}
 
+	dilithiumSignature, err := responderPeer.GetDilithiumSignWithError(offer.OfferID, senderIdBytes)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("sign answer: %w", err)
+	}
 	answer := HandShakeAnswer{
 		SenderId:        myId,
 		IdPub:           responderPeer.IdentityPublicBytes(),
@@ -210,7 +211,7 @@ func (e *Engine) AcceptOffer(
 		KyberCiphertext: ciphertext,
 		DilithiumPub:    responderPeer.PqcSignPublic,
 		Sign:            responderPeer.GetSign(offer.OfferID, senderIdBytes),
-		DilithiumSign:   responderPeer.GetDilithiumSign(offer.OfferID, senderIdBytes),
+		DilithiumSign:   dilithiumSignature,
 		OfferID:         offer.OfferID,
 		RecipientId:     myIdBytes,
 	}
@@ -236,6 +237,9 @@ func (e *Engine) FinishHandshake(
 	pendingPeer *crypto.SecurePeer,
 	answerBytes []byte,
 ) (peerID string, err error) {
+	if pendingPeer == nil {
+		return "", fmt.Errorf("missing pending handshake state")
+	}
 	answer, err := decodeAnswer(answerBytes)
 	if err != nil {
 		return "", fmt.Errorf("unmarshal answer: %w", err)
@@ -255,15 +259,11 @@ func (e *Engine) FinishHandshake(
 	}
 
 	// KEM: recover the shared secret the responder encapsulated for us.
-	scheme := kyber768.Scheme()
-	kyberPriv, err := scheme.UnmarshalBinaryPrivateKey(pendingPeer.PqcPrivateKey)
-	if err != nil {
-		return "", fmt.Errorf("unmarshal kyber private key: %w", err)
-	}
-	sharedSecret, err := scheme.Decapsulate(kyberPriv, answer.KyberCiphertext)
+	sharedSecret, err := pqc.Decapsulate(pendingPeer.PqcPrivateKey, answer.KyberCiphertext)
 	if err != nil {
 		return "", fmt.Errorf("kyber decapsulate: %w", err)
 	}
+	defer clear(sharedSecret)
 
 	myIdBytes, err := base58.Decode(myId)
 	if err != nil {

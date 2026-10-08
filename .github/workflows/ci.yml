@@ -7,20 +7,25 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'codex/**']
   pull_request:
     branches: [main]
 
+env:
+  GOPROXY: "off"
+  GOSUMDB: "off"
+  GOTOOLCHAIN: "local"
+  GOFLAGS: "-mod=vendor"
+  NO_COLOR: ""
+
 jobs:
   build:
-    name: Build, Vet & Test
-    runs-on: ubuntu-latest
-    env:
-      GOPROXY: "off"
-      GOSUMDB: "off"
-      GOTOOLCHAIN: "local"
-      GOFLAGS: "-mod=vendor"
-      NO_COLOR: ""
+    name: Go build, vet and tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -31,7 +36,19 @@ jobs:
           go-version: "1.25.0"
           cache: false
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node for JavaScript WebAssembly tests
+        if: runner.os == 'Linux'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
       - name: gofmt check
+        shell: bash
         run: |
           fmt_out="$(git ls-files '*.go' ':!:vendor/**' ':!:third_party/**' ':!:example-transports/relay-example/vendor/**' | xargs gofmt -l)"
           if [ -n "$fmt_out" ]; then
@@ -46,21 +63,98 @@ jobs:
       - name: Build
         run: go build ./...
 
+      - name: Verify production dependency graph uses Rust PQC
+        run: python -c "import subprocess; deps = subprocess.check_output(['go', 'list', '-deps', './cmd/safemassage'], text=True).splitlines(); forbidden = [p for p in deps if p == 'github.com/cloudflare/circl' or p.startswith('github.com/cloudflare/circl/')]; assert not forbidden, forbidden; print('Production dependency graph contains no CIRCL packages')"
+
       - name: Test
         run: go test ./... -v
 
-      - name: Build WebAssembly without module downloads
+      - name: Race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+
+      - name: Fuzz Kyber decapsulation compatibility
+        if: runner.os == 'Linux'
+        run: go test ./internal/pqc -run '^$' -fuzz '^FuzzKyberDecapsulationMatchesCIRCL$' -fuzztime=15s -parallel=2
+
+      - name: Fuzz Dilithium verification compatibility
+        if: runner.os == 'Linux'
+        run: go test ./internal/pqc -run '^$' -fuzz '^FuzzDilithiumVerificationMatchesCIRCL$' -fuzztime=15s -parallel=2
+
+      - name: Build WebAssembly without module downloads (Linux)
+        if: runner.os == 'Linux'
         run: bash ./cmd/safemassage-wasm/build.sh
 
-      - name: Test local amisewire and relay example
+      - name: Build WebAssembly without module downloads (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: cmd\safemassage-wasm\build.bat
+
+      - name: Test PQC and protocol inside JavaScript WebAssembly
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
-          go -C third_party/amisewire test ./...
-          go -C example-transports/relay-example test ./...
+          export GOOS=js GOARCH=wasm
+          export PATH="$(go env GOROOT)/lib/wasm:$PATH"
+          go test -exec=go_js_wasm_exec -run '^Test' ./internal/pqc ./core
+
+      - name: Test local amisewire
+        run: go -C third_party/amisewire test ./...
+
+      - name: Test relay example
+        run: go -C example-transports/relay-example test ./...
 
       - name: Test offline CLI protocol
-        run: python3 test.py
+        run: python test.py
 
       - name: Verify local code generator
+        shell: bash
         run: |
           go tool bingen -type=SecureMessage crypto/kex_hybrid.go
           git diff --exit-code crypto/kex_hybrid_amisewire.go
+
+  rust-pqc:
+    name: Rust PQC format, lint, tests and reproducible guest
+    runs-on: ubuntu-latest
+    env:
+      CARGO_NET_OFFLINE: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.0"
+          cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up pinned Rust toolchain
+        run: |
+          rustup toolchain install 1.90.0 --profile minimal --component rustfmt --component clippy --target wasm32-unknown-unknown --target wasm32-wasip1
+
+      - name: Rust format check
+        working-directory: rust/pqc
+        run: cargo +1.90.0 fmt --all -- --check
+
+      - name: Rust clippy
+        working-directory: rust/pqc
+        run: cargo +1.90.0 clippy --workspace --locked --offline --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Build the WASI test runner
+        run: |
+          mkdir -p .offline-tools
+          go build -o .offline-tools/wasm-runner ./tools/wasm-runner
+          echo "$GITHUB_WORKSPACE/.offline-tools" >> "$GITHUB_PATH"
+          echo "CARGO_TARGET_WASM32_WASIP1_RUNNER=wasm-runner" >> "$GITHUB_ENV"
+
+      - name: Rust tests in WASI
+        working-directory: rust/pqc
+        run: cargo +1.90.0 test --workspace --locked --offline --target wasm32-wasip1
+
+      - name: Check embedded PQC guest reproducibility
+        run: python tools/build_pqc.py --check

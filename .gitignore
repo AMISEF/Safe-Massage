@@ -39,6 +39,12 @@ web/wasm/
 !vendor/**/*.json
 !example-transports/relay-example/vendor/**/*.json
 !third_party/amisewire/**/*.json
+!rust/pqc/vendor/**/*.json
+!rust/pqc/kyber/.cargo_vcs_info.json
+!rust/pqc/dilithium/.cargo_vcs_info.json
+# Upstream libloading test fixtures are covered by Cargo's source checksums.
+!rust/pqc/vendor/libloading-0.8.9/tests/nagisa32.dll
+!rust/pqc/vendor/libloading-0.8.9/tests/nagisa64.dll
 *.zip
 *.np
 *.ntx
@@ -57,3 +63,6 @@ dist-release/
 
 # Local compiler and isolated caches used to verify offline builds.
 /.offline-tools/
+
+# Rust PQC source and embedded guest are tracked; Cargo build outputs are not.
+/rust/pqc/target/
