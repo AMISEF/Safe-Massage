@@ -158,3 +158,12 @@ jobs:
 
       - name: Check embedded PQC guest reproducibility
         run: python tools/build_pqc.py --check
+
+      - name: Preserve mismatching Rust guest for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-pqc-linux
+          path: rust/pqc/target/wasm32-unknown-unknown/release/safemassage_pqc.wasm
+          retention-days: 7
+          if-no-files-found: ignore

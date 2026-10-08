@@ -1,6 +1,9 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# gofmt emits LF; Windows checkouts must preserve that canonical formatting.
+*.go text eol=lf
+
 # Cargo's source checksums cover exact package bytes, including line endings.
 rust/pqc/vendor/** -text
 
