@@ -24,7 +24,16 @@ target-library and advisory-database preparation used the network.
 | Dependency source completeness | Cargo vendor checksum JSON, upstream metadata and DLL test fixtures are tracked; Git attributes preserve dependency bytes |
 
 The embedded guest's SHA-256 at this revision is
-`4698806f344c74df44255df1e902298df1bfe2115e8dc015bd05ee5c61f31f12`.
+`097466ca05e0d6054196276f8f39cc82ce52e43afa69512bef3e219619bd1d1c`.
+
+The first hosted run exposed platform-dependent source-directory separators in
+Rust's embedded panic-location strings. Comparing Windows and Linux outputs
+found exactly 25 differing separator bytes and no arithmetic-code differences.
+The builder now remaps source directories to a common spelling; its Windows
+output matches the downloaded Linux artifact byte for byte, including length
+and SHA-256. Hosted Windows formatting also exposed Git newline conversion;
+`*.go text eol=lf` now preserves gofmt's canonical line endings, and the complete
+Windows Go job passed after that repair.
 
 The guest preserves Kyber768 and Dilithium3 round 3 encodings. Differential tests
 cover deterministic key generation, valid and invalid ciphertext decapsulation,
@@ -56,8 +65,13 @@ The updated [CI workflow](../.github/workflows/ci.yml) is configured for Go
 offline Rust checks, deterministic guest rebuilding, the production dependency
 assertion, Go/CLI tests, full Go race detection on Linux, two 15-second fuzz runs,
 browser compilation and JavaScript WebAssembly unit tests with Node 24. These
-GitHub-hosted runs were **pending when this local record was written**; local
-success does not substitute for their results.
+Linux and Windows Go jobs passed on the hosted Go 1.25.0 runners in
+[run 37776715496](https://github.com/AMISEF/Safe-Massage/actions/runs/37776715496).
+The Linux Rust job's formatting, clippy and seven WASI tests also passed there;
+its first exact-byte check exposed the path-separator issue corrected above.
+The final hosted Rust reproducibility rerun was pending at this record update.
+See [PR #1 checks](https://github.com/AMISEF/Safe-Massage/pull/1/checks) for the
+latest complete CI result.
 
 The fuzzing is bounded and the sampled cases are not exhaustive. These checks
 do not establish constant-time execution, standardized ML-KEM/ML-DSA conformance,

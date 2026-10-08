@@ -11,6 +11,12 @@ on:
   pull_request:
     branches: [main]
 
+# A branch push and its PR event validate the same revision. Keep the latest
+# run instead of running the full cryptographic suites twice concurrently.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 env:
   GOPROXY: "off"
   GOSUMDB: "off"
