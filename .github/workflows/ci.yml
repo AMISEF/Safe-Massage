@@ -52,6 +52,12 @@ jobs:
       - name: Build WebAssembly without module downloads
         run: bash ./cmd/safemassage-wasm/build.sh
 
+      - name: Build messenger (WebAssembly core + server)
+        run: bash scripts/build.sh
+
+      - name: Test messenger WebAssembly core
+        run: node webapp/test/core_smoke.mjs
+
       - name: Test local amisewire and relay example
         run: |
           go -C third_party/amisewire test ./...
