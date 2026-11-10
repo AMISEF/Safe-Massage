@@ -813,39 +813,36 @@ class SafeMassageRatchetAdvancement(SafeMassageCase):
 
     def test_root_key_stable_within_epoch(self):
         """
-        The symmetric ratchet does not touch the root key.
+        Within one ratchet epoch the symmetric ratchet never touches the root
+        key; the DH ratchet rotates it, and its trigger survives between CLI
+        invocations (each one reloads the session from disk).
 
-        NOTE: the DH ratchet trigger (`pendingDhRatchet`) is an unexported,
-        unserialised field on crypto.SecurePeer, so it cannot survive the
-        process boundary between two CLI invocations. In CLI usage the session
-        therefore stays in the handshake epoch and rootKey is expected to be
-        constant; forward secrecy here comes from the symmetric chain only.
+        The roles are decided by hash order of the identity keys, so both
+        are derived from the stored state instead of assumed.
         """
         alice, bob = self.handshake()
-        root = self.session_state(alice, bob)["rootKey"]
-        ratchet_key = self.session_state(alice, bob)["dhPublic"]
+        a_init = bool(self.session_state(alice, bob)["amInitiator"])
+        initiator, responder = (alice, bob) if a_init else (bob, alice)
 
+        # The initiator keeps its handshake ratchet key: three messages are
+        # one epoch, so its root key and DH key stay put.
+        root = self.session_state(initiator, responder)["rootKey"]
+        dh = self.session_state(initiator, responder)["dhPublic"]
         for i in range(3):
-            self.decrypt(bob, self.encrypt(alice, bob, f"epoch-{i}"))
+            self.decrypt(responder, self.encrypt(initiator, responder, f"epoch-{i}"))
+        state = self.session_state(initiator, responder)
+        self.assertEqual(state["rootKey"], root, "symmetric ratchet must not change the root key")
+        self.assertEqual(state["dhPublic"], dh)
 
-        state = self.session_state(alice, bob)
-        self.assertEqual(state["rootKey"], root)
-        self.assertEqual(
-            state["dhPublic"], ratchet_key,
-            "no DH rotation is expected across CLI invocations",
+        # The responder owes a DH ratchet step since the handshake. That
+        # pending step is persisted, so it happens on its first send even
+        # though every CLI call is a fresh process.
+        dh_before = self.session_state(responder, initiator)["dhPublic"]
+        self.decrypt(initiator, self.encrypt(responder, initiator, "rotate"))
+        self.assertNotEqual(
+            self.session_state(responder, initiator)["dhPublic"], dh_before,
+            "the pending DH ratchet step must survive between CLI invocations",
         )
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 8. Worker CLI — cloud relay transport
-# ─────────────────────────────────────────────────────────────────────────────
-#
-# The worker transport routes all traffic through a relay server, so every
-# command needs a live relay URL. These tests verify the CLI's contract:
-# correct flags, graceful failure when the relay is unreachable, and that
-# the binary builds with the worker subcommand wired in.
-
-class SafeMassageWorkerCLI(SafeMassageCase):
 
     def test_worker_init_requires_no_extra_flags(self):
         """`worker init --format json` must at least parse and attempt registration."""
