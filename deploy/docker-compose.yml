@@ -1,0 +1,48 @@
+# Project: Safe Massage
+# Author:  AMISEF
+# Company: AMISEF STUDIO
+# License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+#
+# Server + Caddy (automatic HTTPS) on one machine.
+#
+#   cd deploy
+#   cp safemassage.env.example safemassage.env    # then edit it
+#   # edit Caddyfile: replace chat.example.com with your domain
+#   docker compose up -d --build
+
+services:
+  safemassage:
+    build:
+      context: ..
+    restart: unless-stopped
+    env_file: safemassage.env
+    environment:
+      SAFEMASSAGE_ADDR: ":8080"
+      SAFEMASSAGE_DATA_DIR: /data
+      SAFEMASSAGE_TRUSTED_PROXY_HOPS: "1"
+    volumes:
+      - safemassage-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    expose: ["8080"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [safemassage]
+    environment:
+      SAFEMASSAGE_UPSTREAM: safemassage:8080
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  safemassage-data:
+  caddy-data:
+  caddy-config:

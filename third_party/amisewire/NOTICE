@@ -2,5 +2,8 @@ AmiseWire
 Author: AMISEF
 Company: AMISEF STUDIO
 Copyright 2026 AMISEF STUDIO
+Licensed under the Apache License, Version 2.0.
 
-Licensed under the Apache License, Version 2.0. See LICENSE.
+The library is maintained under the AmiseWire name. Package and module names,
+generator annotations, generated filenames, documentation, and diagnostic
+prefixes were updated for this distribution. The binary wire format is unchanged.

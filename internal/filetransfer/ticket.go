@@ -29,7 +29,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 // TicketSchemaID is the AmiseWire schema for transfer tickets.

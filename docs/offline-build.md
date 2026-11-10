@@ -12,11 +12,10 @@ Go, Python, Git, or a separate amisewire process to run.
 - `vendor/`: the libraries and tools used by the main Go module, including all
   required indirect dependencies and code for the supported operating systems.
   `vendor/modules.txt` records their exact versions and local replacements.
-- `third_party/amisewire/`: the complete AmiseWire module by AMISEF / AMISEF STUDIO,
-  including tests and `cmd/bingen`. This is the maintained source for future
-  amisewire customization. Its module path is `github.com/AMISEF/AmiseWire`, and
-  both project modules use a local `replace` directive pointing here. Imports,
-  generated code, and vendor copies use that same module identity.
+- `third_party/amisewire/`: the complete AmiseWire module maintained by AMISEF
+  STUDIO, including tests and `cmd/bingen`. Its local module namespace is
+  `github.com/AMISEF/amisewire`, with version `v0.0.0`. Both project modules use
+  a local `replace` directive pointing here. No published module is required.
 - `example-transports/relay-example/vendor/`: the example's local amisewire copy.
   The example is a separate Go module, so it needs its own vendor directory when
   copied or built independently.
@@ -34,7 +33,7 @@ POSIX shell:
 
 ```sh
 export GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOFLAGS=-mod=vendor
-go build -o safemassage ./cmd/safemassage
+go build -trimpath -o safemassage ./cmd/safemassage
 go vet ./...
 go test ./...
 go -C third_party/amisewire test ./...
@@ -49,7 +48,7 @@ $env:GOPROXY = 'off'
 $env:GOSUMDB = 'off'
 $env:GOTOOLCHAIN = 'local'
 $env:GOFLAGS = '-mod=vendor'
-go build -o safemassage.exe ./cmd/safemassage
+go build -trimpath -o safemassage.exe ./cmd/safemassage
 go vet ./...
 go test ./...
 go -C third_party/amisewire test ./...

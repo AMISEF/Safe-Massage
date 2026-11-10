@@ -9,7 +9,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 // RPC schema IDs (100–126). No collision with Safe Massage core schemas

@@ -2,19 +2,20 @@ module github.com/AMISEF/safe-massage
 
 go 1.25.0
 
-replace github.com/AMISEF/AmiseWire => ./third_party/amisewire
+replace github.com/AMISEF/amisewire => ./third_party/amisewire
 
-tool github.com/AMISEF/AmiseWire/cmd/bingen
+tool github.com/AMISEF/amisewire/cmd/bingen
 
 require (
+	github.com/AMISEF/amisewire v0.0.0
 	github.com/chzyer/readline v1.5.1
 	github.com/cloudflare/circl v1.6.3
-	github.com/AMISEF/AmiseWire v0.0.0
 	github.com/fatih/color v1.19.0
 	github.com/joho/godotenv v1.5.1
 	github.com/mr-tron/base58 v1.3.0
 	github.com/spf13/cobra v1.10.2
 	github.com/tetratelabs/wazero v1.9.0
+	go.etcd.io/bbolt v1.4.3
 	golang.org/x/crypto v0.52.0
 )
 

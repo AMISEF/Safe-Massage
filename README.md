@@ -5,13 +5,32 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/AMISEF/safe-massage)](https://github.com/AMISEF/safe-massage/releases)
 
-> A hybrid post-quantum cryptographic messaging protocol runtime, written in Go.
+> A hybrid post-quantum cryptographic messaging protocol, written in Go, with a
+> web messenger built on it.
 
-Safe Massage is **not** a chat application. It is a research-grade **cryptographic execution engine** — a protocol runtime that handles end-to-end encrypted messaging over multiple untrusted transport backends. The focus is architectural: clean separation between cryptography, protocol logic, and transport uncertainty.
+Safe Massage has two layers:
+
+- **The protocol engine** — a research-grade cryptographic runtime: a hybrid
+  classical + post-quantum key exchange (X25519 + ML-KEM-768, signed with
+  Ed25519 + ML-DSA-65), a Double Ratchet, and pluggable untrusted transports
+  (Cloudflare Workers KV, S3-compatible storage, fully offline copy-paste),
+  driven from a CLI and shell.
+- **The messenger** — a web chat app on top of that engine. The browser runs
+  the same Go code compiled to WebAssembly, so every key and every decryption
+  stays on the user's device; a single-binary server relays ciphertext. Run it
+  on a server behind your domain and use it like any messenger, in Persian or
+  English.
+
+```bash
+scripts/build.sh && ./dist/safemassage-server     # http://localhost:8080
+```
+
+- Design, security model and protocol v2 changes: [docs/messenger.md](docs/messenger.md)
+- Putting it on a server with a domain: [docs/deploy.md](docs/deploy.md)
 
 ---
 
-## What Safe Massage Actually Does
+## What the protocol engine does
 
 Safe Massage establishes a secure, forward-secret session between two peers using a hybrid classical + post-quantum key exchange, then exchanges encrypted messages over one of several pluggable transport backends (Cloudflare Workers KV, S3-compatible object storage, or fully offline copy-paste).
 
@@ -48,6 +67,15 @@ internal/
   wasmbridge/       → JS <-> Go bridge powering the browser build (one file per concern)
 
 web/                → Browser demo (index.html) that loads the wasm bundle
+
+cmd/safemassage-server/ → Messenger server (relay, accounts, embedded web app)
+cmd/messenger-wasm/     → Messenger's WebAssembly core
+internal/messenger/     → Session manager: re-keying, simultaneous handshakes, vault
+internal/authproto/     → Hybrid-signature login shared by server and browser
+internal/server/        → HTTP API, long-poll delivery, bbolt store
+internal/webbridge/     → `SafeMassageCore` JS boundary for the messenger
+webapp/                 → The web messenger (HTML/CSS/JS), embedded in the server
+deploy/                 → Dockerfile companions: Caddy, Compose, systemd
 ```
 
 Each layer has a well-defined trust boundary:
@@ -94,11 +122,14 @@ Breaking either primitive independently is insufficient to compromise the sessio
 Session keys are derived from the hybrid shared secret via **HKDF-SHA256**, bound to a transcript:
 
 ```
-transcript = SHA3-512("ML-KEM-ECC-Hybrid-Transcript-v1" ‖ sorted_hash(all pubkeys))
+transcript = SHA3-512("SafeMassage-Hybrid-Transcript-v2"
+                      ‖ sorted SHA3-256 of both parties' identity, X25519,
+                        ratchet, Kyber768 and Dilithium3 public keys
+                      ‖ len‖offerID ‖ len‖kyberCiphertext)
 root_key   = HKDF(hybrid_shared_secret, transcript, "initial-root")
 ```
 
-The transcript sorts all public key hashes before combining them — making it **order-independent**. Both peers derive the same binding regardless of message timing.
+The per-party key hashes are sorted, so the binding is **order-independent**; the offer ID and the Kyber ciphertext, common to both sides, are appended after them. Handshake signatures (Ed25519 and Dilithium3, both required) cover a domain-separated, length-prefixed message that includes the role and, for the answer, the Kyber ciphertext. See [docs/messenger.md](docs/messenger.md#protocol-changes-in-this-version-protocol-v2) for what changed in protocol v2 and why.
 
 From the root key, an initial DH ratchet step produces:
 
@@ -130,7 +161,7 @@ Each message is encrypted with **XChaCha20-Poly1305**:
 
 All protocol payloads (handshakes, encrypted frames, group deliveries) and all
 local stores (contacts, mailbox, contexts, policies, deliveries) are
-[amisewire](https://github.com/AMISEF/AmiseWire) binary — compact,
+[AmiseWire](third_party/amisewire/README.md) binary — compact,
 CRC-framed, reflection-free. JSON survives only at deliberate boundaries:
 `--format json` scripting output, the offline paste envelope, `<id>.json`
 identity files, and the browser bridge. Full policy, format tables, and the
@@ -144,7 +175,7 @@ first load — read once, re-persisted as `.np`, never deleted.
 
 ## Wire Formats
 
-All protocol payloads are binary [amisewire](https://github.com/AMISEF/AmiseWire)
+All protocol payloads are binary [AmiseWire](third_party/amisewire/README.md)
 — the compact, reflection-free serialization library (1-byte field IDs, varint
 lengths, CRC-framed envelopes):
 
@@ -224,9 +255,9 @@ contract — renumbering them breaks compatibility with already-deployed peers.
 ## Building
 
 ```bash
-go build ./cmd/safemassage
+go build -trimpath ./cmd/safemassage
 # or
-go build -o safemassage.exe ./cmd/safemassage
+go build -trimpath -o safemassage.exe ./cmd/safemassage
 ```
 
 Requires Go 1.25+ (see `go.mod`). All library dependencies and the `bingen`
@@ -1161,10 +1192,6 @@ Each layer is independently auditable and testable. The offline CLI exists preci
 | Author  | AMISEF        |
 | Company | AMISEF STUDIO |
 | License | Apache-2.0 — Copyright 2026 AMISEF STUDIO |
-
-AmiseWire, bundled with this project, is also authored by AMISEF and maintained
-by AMISEF STUDIO under Apache-2.0. See [NOTICE](NOTICE) and the
-[bundled dependency inventory](third_party/README.md) for ownership and licenses.
 
 ---
 

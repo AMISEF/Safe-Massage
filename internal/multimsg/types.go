@@ -17,7 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 // ContextID is a unique identifier for a message context ("group").

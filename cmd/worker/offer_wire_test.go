@@ -19,7 +19,7 @@ import (
 )
 
 // sendOffer replicates what the interactive shell / `worker connect` does:
-// CreateOffer produces AmiseWire BINARY (not JSON) which is framed with a
+// CreateOffer produces AMISEWIRE BINARY (not JSON) which is framed with a
 // 0x01 type byte and delivered via Relay.Send.
 func sendOffer(t *testing.T, from *Client.Client, toID string, r *queueRelay) {
 	t.Helper()

@@ -111,11 +111,7 @@ jobs:
           mkdir -p dist-release
           SAFEMASSAGE_VERSION="${RELEASE_TAG}" bash ./cmd/safemassage-wasm/build.sh dist-wasm/web/wasm
           cp web/index.html dist-wasm/web/index.html
-          cp README.md LICENSE NOTICE dist-wasm/
-          cp --parents third_party/README.md dist-wasm/
-          while IFS= read -r -d '' license; do
-            cp --parents "$license" dist-wasm/
-          done < <(find vendor third_party/amisewire -type f \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'NOTICE*' \) -print0)
+          cp README.md LICENSE dist-wasm/
           cp -r docs dist-wasm/docs
           cat > dist-wasm/README-WASM.txt <<'EOF'
           Safe Massage WebAssembly bundle

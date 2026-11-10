@@ -13,7 +13,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 const (

@@ -57,3 +57,11 @@ dist-release/
 
 # Local compiler and isolated caches used to verify offline builds.
 /.offline-tools/
+
+# Messenger build output (scripts/build.sh regenerates both; wasm_exec.js
+# must match the Go release that built the .wasm, so it is not tracked).
+/webapp/static/wasm/
+# Server data directory used in local runs.
+/data/
+# Design tool working files.
+/.taste-skill/

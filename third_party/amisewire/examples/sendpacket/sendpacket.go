@@ -2,6 +2,7 @@
 // Author:  AMISEF
 // Company: AMISEF STUDIO
 // License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+// Modified for the AmiseWire distribution; binary wire format unchanged.
 
 // Package sendpacket is a worked example of a amisewire packet type. The
 // struct below is what you'd hand-write and tag; sendpacket_amisewire.go
@@ -10,7 +11,7 @@
 // needing to run the generator yourself.
 package sendpacket
 
-import "github.com/AMISEF/AmiseWire"
+import "github.com/AMISEF/amisewire"
 
 // RelaySchema identifies this packet type on the wire (for WrapPacket's
 // schemaID) and would be used if you preferred the name-based

@@ -8,7 +8,7 @@ package transport
 import (
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 // File/mailbox codecs for the binary-transfer capability and courier-model

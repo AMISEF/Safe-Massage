@@ -2,6 +2,7 @@
 // Author:  AMISEF
 // Company: AMISEF STUDIO
 // License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+// Modified for the AmiseWire distribution; binary wire format unchanged.
 
 // Package amisewire implements a compact, embedded-friendly binary wire
 // format for tagged key/value style packets.
@@ -41,14 +42,14 @@ import "errors"
 // Sentinel errors returned by this package. Callers can compare with
 // errors.Is.
 var (
-	ErrUnknownField    = errors.New("amisewire: unknown field name in schema")
-	ErrTooManyFields   = errors.New("amisewire: schema supports at most 255 fields")
-	ErrShortHeader     = errors.New("amisewire: truncated header")
-	ErrShortBody       = errors.New("amisewire: truncated body")
-	ErrBadVarint       = errors.New("amisewire: malformed varint length")
-	ErrFieldIDNotFound = errors.New("amisewire: field id not present in schema")
-	ErrBadMagic        = errors.New("amisewire: bad magic byte, out of sync")
-	ErrBadCRC          = errors.New("amisewire: CRC mismatch, packet corrupted")
+	ErrUnknownField       = errors.New("amisewire: unknown field name in schema")
+	ErrTooManyFields      = errors.New("amisewire: schema supports at most 255 fields")
+	ErrShortHeader        = errors.New("amisewire: truncated header")
+	ErrShortBody          = errors.New("amisewire: truncated body")
+	ErrBadVarint          = errors.New("amisewire: malformed varint length")
+	ErrFieldIDNotFound    = errors.New("amisewire: field id not present in schema")
+	ErrBadMagic           = errors.New("amisewire: bad magic byte, out of sync")
+	ErrBadCRC             = errors.New("amisewire: CRC mismatch, packet corrupted")
 	ErrUnsupportedVersion = errors.New("amisewire: unsupported protocol major version")
 	ErrIncompletePacket   = errors.New("amisewire: buffer holds less than one full packet")
 	ErrPacketTooLarge     = errors.New("amisewire: declared packet length exceeds MaxPacketLen")

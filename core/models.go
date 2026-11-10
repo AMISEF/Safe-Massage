@@ -9,11 +9,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 // The handshake types below are amisewire on the wire (compact binary,
-// 1-byte field IDs — see https://github.com/AMISEF/AmiseWire).
+// 1-byte field IDs — see https://github.com/AMISEF/amisewire).
 // The `json:"..."` tags remain only so the LEGACY JSON encoding can still
 // be READ: peers running older builds send JSON offers/answers, and
 // decodeOffer/decodeAnswer accept both. Everything we SEND is amisewire.

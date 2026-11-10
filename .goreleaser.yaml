@@ -64,13 +64,6 @@ archives:
     files:
       - README.md
       - LICENSE
-      - NOTICE
-      - third_party/README.md
-      - third_party/amisewire/LICENSE
-      - third_party/amisewire/NOTICE
-      - vendor/**/LICENSE*
-      - vendor/**/LICENCE*
-      - vendor/**/NOTICE*
       - docs/**
       - .env.example
 

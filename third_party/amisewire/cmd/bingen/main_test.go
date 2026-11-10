@@ -2,6 +2,7 @@
 // Author:  AMISEF
 // Company: AMISEF STUDIO
 // License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+// Modified for the AmiseWire distribution; binary wire format unchanged.
 
 package main
 

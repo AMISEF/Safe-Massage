@@ -1,0 +1,38 @@
+# Project: Safe Massage
+# Author:  AMISEF
+# Company: AMISEF STUDIO
+# License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+#
+# Caddy in front of the Safe Massage server. Caddy obtains and renews the
+# TLS certificate for the domain by itself (Let's Encrypt / ZeroSSL).
+#
+# Replace chat.example.com with your domain. Its DNS A/AAAA record must point
+# at this server, and ports 80 and 443 must be reachable from the internet.
+# The server must then run with:
+#   SAFEMASSAGE_PUBLIC_ORIGIN=https://chat.example.com
+#   SAFEMASSAGE_TRUSTED_PROXY_HOPS=1
+
+{
+	# Logs record requests by route only in the server itself; keep Caddy's
+	# access log off so no IP addresses are stored either.
+	servers {
+		protocols h1 h2 h3
+	}
+}
+
+chat.example.com {
+	encode zstd gzip
+
+	# Long-polling holds requests for up to 30 s; uploads may take minutes.
+	reverse_proxy {$SAFEMASSAGE_UPSTREAM:127.0.0.1:8080} {
+		flush_interval -1
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+		}
+	}
+
+	# The server sets its own security headers (CSP, HSTS, …); only hide
+	# the proxy's banner.
+	header -Server
+}

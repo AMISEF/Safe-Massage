@@ -1,9 +1,9 @@
 # Development and release identity
 
-Author: **AMISEF**
+Author: **AMISEF**  
 Company: **AMISEF STUDIO**
 
-AmiseWire is maintained locally under `github.com/AMISEF/AmiseWire`. Both Go
+AmiseWire is maintained locally under `github.com/AMISEF/amisewire`. Both Go
 modules use local replacements and checked-in vendor copies. The version
 `v0.0.0` is a local dependency identifier, not a published release.
 
@@ -31,12 +31,16 @@ Rebuild binaries from the current source before distributing them. Share source
 from the tracked working files; local compiler caches, downloaded archives,
 assistant analysis, and old build outputs are excluded by `.gitignore`.
 
-## Publication history
+## Existing publication history
 
-The rewritten project history uses AMISEF, AMISEF STUDIO, and the AmiseWire
-library namespace. Commit authorship uses AMISEF and the studio email.
+Changing working files does not remove earlier content from Git commits,
+remote branches, tags, pull requests, release archives, module mirrors, or other
+people's clones. This repository's previous commits contain the prior library
+namespace. Their authorship metadata already uses AMISEF and the studio email.
 
-A history rewrite changes commit IDs and requires collaborators to
-resynchronize. It does not update existing release archives, pull requests,
-module mirrors, other people's clones, or external caches. Rebuild release
-assets from the current source before distributing them.
+Removing the prior namespace from accessible Git history requires a separate,
+coordinated history rewrite or publishing a new repository from a clean
+snapshot. Existing release assets also need replacement or removal. A remote
+history rewrite changes commit IDs and requires collaborators to resynchronize.
+Public copies and caches can remain accessible after rewriting the repository;
+renaming a library cannot establish complete anonymity by itself.

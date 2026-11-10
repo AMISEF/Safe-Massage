@@ -2,14 +2,15 @@
 // Author:  AMISEF
 // Company: AMISEF STUDIO
 // License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+// Modified for the AmiseWire distribution; binary wire format unchanged.
 
 package sendpacket_test
 
 import (
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
-	"github.com/AMISEF/AmiseWire/examples/sendpacket"
+	"github.com/AMISEF/amisewire"
+	"github.com/AMISEF/amisewire/examples/sendpacket"
 )
 
 // Example_generated shows the fully generated, reflection-free path: no

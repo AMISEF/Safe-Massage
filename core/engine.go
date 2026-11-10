@@ -17,10 +17,11 @@
 package core
 
 import (
+	"bytes"
 	"crypto/rand"
 	"fmt"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 	"github.com/AMISEF/safe-massage/crypto"
 	"github.com/cloudflare/circl/kem/kyber/kyber768"
 	"github.com/mr-tron/base58"
@@ -100,6 +101,15 @@ func (e *Engine) CreateOffer(
 	}
 
 	offerId := crypto.GenerateOfferID()
+
+	// Pin the session to the peer the offer is addressed to and to this exact
+	// offer: FinishHandshake will only accept an answer signed by that peer
+	// for this offer ID.
+	if peerId != "" {
+		peer.ExpectedPeerHash = []byte(peerId)
+	}
+	peer.OfferID = offerId
+
 	offer := HandShakeOffer{
 		SenderId:      myId,
 		RecipientId:   peerIdBytes,
@@ -109,9 +119,11 @@ func (e *Engine) CreateOffer(
 		DhPub:         peer.DhPubBytes(),
 		KyberPub:      peer.PqcPubBytes(),
 		DilithiumPub:  peer.PqcSignPublic,
-		Sign:          peer.GetSign(offerId, peerIdBytes),
-		DilithiumSign: peer.GetDilithiumSign(offerId, peerIdBytes),
+		Sign:          peer.GetSign(crypto.RoleOffer, offerId, peerIdBytes, nil),
+		DilithiumSign: peer.GetDilithiumSign(crypto.RoleOffer, offerId, peerIdBytes, nil),
 	}
+	// The long-term signing keys have done their job for this session.
+	peer.WipeIdentitySecrets()
 
 	offerWire, err = amisewire.MarshalFastID(&offer)
 	return peer, offerWire, err
@@ -187,11 +199,18 @@ func (e *Engine) AcceptOffer(
 	}
 
 	myIdBytes, _ := base58.Decode(myId)
+	// The answer's public values are fixed from here on; capture them before
+	// Handshake erases the one-time private keys.
+	answerPub := responderPeer.PublicBytes()
+	answerDhPub := responderPeer.DhPubBytes()
+	answerKyberPub := responderPeer.PqcPubBytes()
+
 	if err = responderPeer.Handshake(
+		crypto.RoleOffer,
 		offer.IdPub, offer.Pub, offer.DhPub,
 		offer.KyberPub, offer.DilithiumPub,
 		offer.Sign, offer.DilithiumSign,
-		sharedSecret, offer.OfferID, myIdBytes,
+		sharedSecret, offer.OfferID, myIdBytes, ciphertext,
 	); err != nil {
 		return "", nil, nil, fmt.Errorf("handshake (responder): %w", err)
 	}
@@ -204,16 +223,19 @@ func (e *Engine) AcceptOffer(
 	answer := HandShakeAnswer{
 		SenderId:        myId,
 		IdPub:           responderPeer.IdentityPublicBytes(),
-		Pub:             responderPeer.PublicBytes(),
-		DhPub:           responderPeer.DhPubBytes(),
-		KyberPub:        responderPeer.PqcPubBytes(),
+		Pub:             answerPub,
+		DhPub:           answerDhPub,
+		KyberPub:        answerKyberPub,
 		KyberCiphertext: ciphertext,
 		DilithiumPub:    responderPeer.PqcSignPublic,
-		Sign:            responderPeer.GetSign(offer.OfferID, senderIdBytes),
-		DilithiumSign:   responderPeer.GetDilithiumSign(offer.OfferID, senderIdBytes),
-		OfferID:         offer.OfferID,
-		RecipientId:     myIdBytes,
+		// Both signatures cover the Kyber ciphertext (see
+		// crypto.HandshakeSignMessage for why that matters).
+		Sign:          responderPeer.GetSign(crypto.RoleAnswer, offer.OfferID, senderIdBytes, ciphertext),
+		DilithiumSign: responderPeer.GetDilithiumSign(crypto.RoleAnswer, offer.OfferID, senderIdBytes, ciphertext),
+		OfferID:       offer.OfferID,
+		RecipientId:   myIdBytes,
 	}
+	responderPeer.WipeIdentitySecrets()
 
 	answerWire, err = amisewire.MarshalFastID(&answer)
 	return offer.SenderId, responderPeer, answerWire, err
@@ -254,8 +276,22 @@ func (e *Engine) FinishHandshake(
 		return "", fmt.Errorf("sender ID spoofing detected in answer: keys do not match claimed ID")
 	}
 
+	// The answer must be for the offer this pending session sent. Without
+	// this, an old answer from the same peer (replayed by the transport)
+	// would verify, derive garbage keys and consume the pending state.
+	// Sessions persisted by older builds carry no OfferID; they skip it.
+	if len(pendingPeer.OfferID) > 0 && !bytes.Equal(pendingPeer.OfferID, answer.OfferID) {
+		return "", fmt.Errorf("answer does not match the pending offer")
+	}
+	if len(pendingPeer.PqcPrivateKey) == 0 {
+		return "", fmt.Errorf("pending session has no handshake key (already completed?)")
+	}
+
 	// KEM: recover the shared secret the responder encapsulated for us.
 	scheme := kyber768.Scheme()
+	if len(answer.KyberCiphertext) != scheme.CiphertextSize() {
+		return "", fmt.Errorf("answer PQC ciphertext has the wrong size")
+	}
 	kyberPriv, err := scheme.UnmarshalBinaryPrivateKey(pendingPeer.PqcPrivateKey)
 	if err != nil {
 		return "", fmt.Errorf("unmarshal kyber private key: %w", err)
@@ -271,10 +307,11 @@ func (e *Engine) FinishHandshake(
 	}
 
 	if err = pendingPeer.Handshake(
+		crypto.RoleAnswer,
 		answer.IdPub, answer.Pub, answer.DhPub,
 		answer.KyberPub, answer.DilithiumPub,
 		answer.Sign, answer.DilithiumSign,
-		sharedSecret, answer.OfferID, myIdBytes,
+		sharedSecret, answer.OfferID, myIdBytes, answer.KyberCiphertext,
 	); err != nil {
 		return "", fmt.Errorf("handshake (initiator): %w", err)
 	}

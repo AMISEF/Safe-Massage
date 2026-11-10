@@ -73,7 +73,7 @@ def build_binary() -> str:
     os.makedirs(BUILD_DIR, exist_ok=True)
     out = os.path.join(BUILD_DIR, "safemassage_pytest" + EXE_SUFFIX)
     proc = subprocess.run(
-        ["go", "build", "-o", out, "./cmd/safemassage"],
+        ["go", "build", "-trimpath", "-o", out, "./cmd/safemassage"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -128,7 +128,7 @@ class Result:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Wire-format helpers (amisewire, github.com/AMISEF/AmiseWire)
+# Wire-format helpers (amisewire, github.com/AMISEF/amisewire)
 # ─────────────────────────────────────────────────────────────────────────────
 #
 #   payload := [fieldCount byte] ([fieldID byte][varint length])*count <data...>

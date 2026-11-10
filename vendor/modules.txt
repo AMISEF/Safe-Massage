@@ -1,3 +1,7 @@
+# github.com/AMISEF/amisewire v0.0.0 => ./third_party/amisewire
+## explicit; go 1.21
+github.com/AMISEF/amisewire
+github.com/AMISEF/amisewire/cmd/bingen
 # github.com/chzyer/readline v1.5.1
 ## explicit; go 1.15
 github.com/chzyer/readline
@@ -16,10 +20,6 @@ github.com/cloudflare/circl/sign/dilithium/mode3/internal
 github.com/cloudflare/circl/sign/internal/dilithium
 github.com/cloudflare/circl/sign/internal/dilithium/params
 github.com/cloudflare/circl/simd/keccakf1600
-# github.com/AMISEF/AmiseWire v0.0.0 => ./third_party/amisewire
-## explicit; go 1.21
-github.com/AMISEF/AmiseWire
-github.com/AMISEF/AmiseWire/cmd/bingen
 # github.com/fatih/color v1.19.0
 ## explicit; go 1.25.0
 github.com/fatih/color
@@ -79,8 +79,16 @@ github.com/tetratelabs/wazero/internal/wasm/binary
 github.com/tetratelabs/wazero/internal/wasmdebug
 github.com/tetratelabs/wazero/internal/wasmruntime
 github.com/tetratelabs/wazero/sys
+# go.etcd.io/bbolt v1.4.3
+## explicit; go 1.23
+go.etcd.io/bbolt
+go.etcd.io/bbolt/errors
+go.etcd.io/bbolt/internal/common
+go.etcd.io/bbolt/internal/freelist
 # golang.org/x/crypto v0.52.0
 ## explicit; go 1.25.0
+golang.org/x/crypto/argon2
+golang.org/x/crypto/blake2b
 golang.org/x/crypto/chacha20
 golang.org/x/crypto/chacha20poly1305
 golang.org/x/crypto/curve25519
@@ -94,4 +102,4 @@ golang.org/x/crypto/sha3
 golang.org/x/sys/cpu
 golang.org/x/sys/unix
 golang.org/x/sys/windows
-# github.com/AMISEF/AmiseWire => ./third_party/amisewire
+# github.com/AMISEF/amisewire => ./third_party/amisewire

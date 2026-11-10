@@ -9,7 +9,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 func TestEnvelopeRoundTrip(t *testing.T) {

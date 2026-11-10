@@ -8,7 +8,7 @@ share, who owns each layer, and what every transport must implement to be
 
 ## Layer 0 — payload bodies (amisewire)
 
-Payloads are always [amisewire](https://github.com/AMISEF/AmiseWire)
+Payloads are always [AmiseWire](../third_party/amisewire/README.md)
 binary bodies: 1-byte field IDs, varint lengths, no reflection. The registry
 lives in [serialization.md](serialization.md).
 

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 	"github.com/AMISEF/safe-massage/internal/binstore"
 )
 

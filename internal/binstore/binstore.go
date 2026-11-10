@@ -8,7 +8,7 @@
 //
 // A store file is a sequence of same-schema records framed with amisewire's
 // envelope (magic + version + schema ID + length + CRC16 — see
-// https://github.com/AMISEF/AmiseWire), so corruption is detected
+// https://github.com/AMISEF/amisewire), so corruption is detected
 // instead of silently misparsed:
 //
 //	envelope body = uvarint(recordCount)
@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
 )
 
 // Save atomically writes records as one enveloped amisewire frame.

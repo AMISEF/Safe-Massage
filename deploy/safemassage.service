@@ -1,0 +1,58 @@
+# Project: Safe Massage
+# Author:  AMISEF
+# Company: AMISEF STUDIO
+# License: Apache-2.0 — Copyright 2026 AMISEF STUDIO
+#
+# systemd unit for running the server without Docker.
+#
+#   sudo useradd --system --home /var/lib/safemassage --shell /usr/sbin/nologin safemassage
+#   sudo install -m 0755 dist/safemassage-server-linux-amd64 /usr/local/bin/safemassage-server
+#   sudo install -d -m 0750 /etc/safemassage
+#   sudo install -m 0640 deploy/safemassage.env.example /etc/safemassage/safemassage.env   # then edit
+#   sudo cp deploy/safemassage.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now safemassage
+
+[Unit]
+Description=Safe Massage messenger server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=safemassage
+Group=safemassage
+EnvironmentFile=/etc/safemassage/safemassage.env
+Environment=SAFEMASSAGE_ADDR=127.0.0.1:8080
+Environment=SAFEMASSAGE_DATA_DIR=/var/lib/safemassage
+ExecStart=/usr/local/bin/safemassage-server
+Restart=on-failure
+RestartSec=3
+StateDirectory=safemassage
+StateDirectoryMode=0700
+UMask=0077
+
+# Sandboxing: the server needs its data directory and the network, nothing else.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

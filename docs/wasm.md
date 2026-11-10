@@ -168,7 +168,7 @@ SafeMassage.exportIdentity()           // -> JSON string          persist this (
 SafeMassage.importIdentity(json)       // -> { id }               restore a previously exported identity
 
 // Handshake (payloads are base64 of compact amisewire binary — see
-// https://github.com/AMISEF/AmiseWire; move them however you like,
+// the bundled AmiseWire module (third_party/amisewire); move them however you like,
 // or hand them straight to SafeMassage.relay.send* below)
 SafeMassage.createOffer(peerId)        // -> { offer }
 SafeMassage.acceptOffer(offerB64)      // -> { senderId, answer }

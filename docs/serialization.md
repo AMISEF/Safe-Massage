@@ -1,6 +1,6 @@
 # Serialization Policy
 
-Safe Massage uses [amisewire](https://github.com/AMISEF/AmiseWire) — a
+Safe Massage uses [AmiseWire](../third_party/amisewire/README.md) — a
 compact, reflection-free binary serialization library — for every protocol
 payload and every local data store. JSON survives only at deliberate
 human/scripting boundaries. This document is the single source of truth for

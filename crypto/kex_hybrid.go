@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,7 +19,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/AMISEF/AmiseWire"
+	"github.com/AMISEF/amisewire"
+	"github.com/cloudflare/circl/kem/kyber/kyber768"
 	"github.com/cloudflare/circl/sign/dilithium/mode3"
 	"github.com/mr-tron/base58"
 	"golang.org/x/crypto/chacha20poly1305"
@@ -36,6 +38,30 @@ import (
 // actionable condition, not a security alarm.
 var ErrReplay = errors.New("replay attack or message too old")
 
+// ErrBadTag marks frames whose outer HMAC does not verify under this
+// session's key. Nothing has been mutated when it is returned, so callers
+// holding several sessions for one peer (current / next / previous during a
+// re-key) can use it to try the next candidate.
+var ErrBadTag = errors.New("invalid authentication tag ❌")
+
+// ErrTooManySkipped is returned when a frame's counter is further ahead of
+// the receive chain than maxSkip. Without this bound a peer could force the
+// receiver to derive and cache an arbitrary number of message keys.
+var ErrTooManySkipped = errors.New("too many skipped messages")
+
+// Handshake roles, used for domain separation of the signed handshake
+// message: an offer signature can never be replayed as an answer signature.
+const (
+	RoleOffer  byte = 1
+	RoleAnswer byte = 2
+)
+
+// Domain-separation labels. Changing either one is a protocol break.
+const (
+	handshakeSigLabel = "SafeMassage-Handshake-Signature-v2"
+	transcriptLabel   = "SafeMassage-Hybrid-Transcript-v2"
+)
+
 var lowSecurity = false
 
 const maxSkip = 1000
@@ -52,7 +78,7 @@ func keyLabel(key []byte) string {
 //
 // The `bin:"N"` tags drive amisewire code generation (see
 // kex_hybrid_amisewire.go, produced by `go run
-// github.com/AMISEF/AmiseWire/cmd/bingen`). Only the four
+// github.com/AMISEF/amisewire/cmd/bingen`). Only the four
 // authenticated fields carry tags, so the generated MarshalBinID emits
 // exactly the tag-free canonical form the HMAC is computed over —
 // secureMessageHmacPayload needs no nil-then-re-marshal tricks.
@@ -115,9 +141,56 @@ type SecurePeer struct {
 	RemotePendingKey []byte `json:"remotePendingKey"`
 	PubPendingKey    []byte `json:"pubPendingKey"`
 	PrivPnedingKey   []byte `json:"privPnedingKey"`
-	pendingDhRatchet bool
+
+	// PendingDhRatchet records that the next Encrypt must rotate the DH
+	// ratchet key. It is exported (and serialised) on purpose: every runtime
+	// persists SecurePeer between operations, and losing this flag on reload
+	// silently disabled the DH ratchet — and with it break-in recovery.
+	PendingDhRatchet bool `json:"pendingDhRatchet"`
+
+	// OfferID is the ID of the offer this (still pending) initiator session
+	// is waiting on. FinishHandshake refuses an answer for any other offer,
+	// so an old answer replayed by the transport cannot consume the pending
+	// state. Cleared once the handshake completes.
+	OfferID []byte `json:"offerId,omitempty"`
+
+	// PeerID is the verified canonical ID of the remote peer, set when the
+	// handshake completes.
+	PeerID string `json:"peerId,omitempty"`
 
 	SeenOffers map[string]bool `json:"seenOffers"`
+}
+
+// wipe overwrites a secret in place. Go gives no hard guarantee that no copy
+// survives elsewhere (GC, stack growth), but it removes the long-lived
+// reference that would otherwise be serialised with the session.
+func wipe(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
+// WipeIdentitySecrets drops the session's references to the long-term
+// signing keys. They are only needed to sign the offer/answer; keeping them
+// inside every session multiplied the places a long-term key could leak from.
+func (sp *SecurePeer) WipeIdentitySecrets() {
+	// The slices alias the caller's identity keys — drop the reference, do
+	// not zero the shared backing array.
+	sp.IdentityPrivate = nil
+	sp.PqcSignPrivate = nil
+}
+
+// wipeHandshakeSecrets erases the one-time X25519 and Kyber768 private keys
+// once the session keys are derived. This is what makes the handshake
+// forward-secret against a "record now, steal the device later" adversary:
+// with these keys gone, a later state compromise no longer lets the recorded
+// handshake be replayed into the initial root key — even by an attacker who
+// can break X25519.
+func (sp *SecurePeer) wipeHandshakeSecrets() {
+	wipe(sp.Private)
+	wipe(sp.PqcPrivateKey)
+	sp.Private = nil
+	sp.PqcPrivateKey = nil
 }
 
 func (sp *SecurePeer) PublicBytes() []byte {
@@ -182,28 +255,69 @@ func DerivePeerID(identityPublic, dilithiumPublic []byte) string {
 	return base58.Encode(combined)
 }
 
-// GetSign creates a classical Ed25519 signature over the peer's public identity material.
-func (sp *SecurePeer) GetSign(offerID []byte, recipientID []byte) []byte {
-	msg := sp.buildSignMessage(offerID, recipientID)
+// GetSign creates the classical Ed25519 signature over this peer's handshake
+// message. role is RoleOffer or RoleAnswer; kemCiphertext is the Kyber768
+// ciphertext for an answer and nil for an offer.
+func (sp *SecurePeer) GetSign(role byte, offerID, recipientID, kemCiphertext []byte) []byte {
+	msg := sp.buildSignMessage(role, offerID, recipientID, kemCiphertext)
 	return ed25519.Sign(sp.IdentityPrivate, msg)
 }
 
-// GetDilithiumSign returns the post-quantum Dilithium3 signature.
-func (sp *SecurePeer) GetDilithiumSign(offerID []byte, recipientID []byte) []byte {
-	msg := sp.buildSignMessage(offerID, recipientID)
+// GetDilithiumSign returns the post-quantum Dilithium3 signature over the
+// same message as GetSign.
+func (sp *SecurePeer) GetDilithiumSign(role byte, offerID, recipientID, kemCiphertext []byte) []byte {
+	msg := sp.buildSignMessage(role, offerID, recipientID, kemCiphertext)
 	return DilithiumSign(sp.PqcSignPrivate, msg)
 }
 
-// buildSignMessage is the single source of truth for what gets signed.
-func (sp *SecurePeer) buildSignMessage(offerID []byte, recipientID []byte) []byte {
-	return bytes.Join([][]byte{
-		recipientID,
-		sp.PublicBytes(),
-		sp.DhPubBytes(),
-		sp.PqcPubBytes(),
-		sp.PqcSignPublic,
-		offerID,
-	}, []byte{})
+// buildSignMessage builds this peer's own handshake message.
+func (sp *SecurePeer) buildSignMessage(role byte, offerID, recipientID, kemCiphertext []byte) []byte {
+	return HandshakeSignMessage(
+		role, recipientID,
+		sp.IdentityPublicBytes(), sp.PublicBytes(), sp.DhPubBytes(),
+		sp.PqcPubBytes(), sp.PqcSignPublic,
+		offerID, kemCiphertext,
+	)
+}
+
+// HandshakeSignMessage is the single source of truth for what a handshake
+// signature covers. Signer and verifier both build it from their own view of
+// the fields, so any field the transport altered makes verification fail.
+//
+// Every field is length-prefixed (no two field layouts can produce the same
+// bytes), the message is domain-separated from every other signature this
+// identity makes, and it carries the role. For an answer it also covers the
+// Kyber768 ciphertext: without that, a party able to break X25519 could swap
+// in a ciphertext of its own under the responder's still-valid signatures and
+// take over the initiator's side of the session.
+func HandshakeSignMessage(
+	role byte,
+	recipientID, signerIdentityPub, pub, dhPub, kyberPub, dilithiumPub,
+	offerID, kemCiphertext []byte,
+) []byte {
+	fields := [][]byte{
+		recipientID, signerIdentityPub, pub, dhPub, kyberPub, dilithiumPub,
+		offerID, kemCiphertext,
+	}
+	size := len(handshakeSigLabel) + 1
+	for _, f := range fields {
+		size += 4 + len(f)
+	}
+	msg := make([]byte, 0, size)
+	msg = append(msg, handshakeSigLabel...)
+	msg = append(msg, role)
+	for _, f := range fields {
+		msg = appendLenPrefixed(msg, f)
+	}
+	return msg
+}
+
+// appendLenPrefixed appends a 4-byte big-endian length followed by the bytes.
+func appendLenPrefixed(dst, field []byte) []byte {
+	var n [4]byte
+	binary.BigEndian.PutUint32(n[:], uint32(len(field)))
+	dst = append(dst, n[:]...)
+	return append(dst, field...)
 }
 
 func GenerateOfferID() []byte {
@@ -238,17 +352,32 @@ func (sp *SecurePeer) getSkipKeyStr(dh string, n int) string {
 	return fmt.Sprintf("%s:%d", dh, n)
 }
 
-// GetTranscript builds a deterministic handshake transcript hash.
-func (sp *SecurePeer) GetTranscript(peerIdentityBytes, peerPublicBytes, peerDhPublicBytes, peerPqcPublicBytes []byte) []byte {
+// GetTranscript builds the handshake transcript hash that salts the root-key
+// derivation.
+//
+// Both sides must arrive at the same value without agreeing on an order
+// first, so the per-party items (identity, one-time X25519, ratchet DH,
+// Kyber768 and Dilithium3 public keys of both peers) are hashed and sorted.
+// The two values common to both sides — the offer ID and the Kyber
+// ciphertext — are appended length-prefixed afterwards. Binding all of them
+// means two sessions only share keys if they agree on every public value of
+// the exchange, not just on the secrets.
+func (sp *SecurePeer) GetTranscript(
+	peerIdentityBytes, peerPublicBytes, peerDhPublicBytes,
+	peerPqcPublicBytes, peerDilithiumPublicBytes,
+	offerID, kemCiphertext []byte,
+) []byte {
 	items := [][]byte{
 		sp.IdentityPublicBytes(),
 		sp.PublicBytes(),
 		sp.DhPubBytes(),
 		sp.PqcPubBytes(),
+		sp.PqcSignPublic,
 		peerIdentityBytes,
 		peerPublicBytes,
 		peerDhPublicBytes,
 		peerPqcPublicBytes,
+		peerDilithiumPublicBytes,
 	}
 
 	hashedItems := make([][]byte, len(items))
@@ -263,15 +392,24 @@ func (sp *SecurePeer) GetTranscript(peerIdentityBytes, peerPublicBytes, peerDhPu
 	})
 
 	hashBuilder := sha3.New512()
-	hashBuilder.Write([]byte("ML-KEM-ECC-Hybrid-Transcript-v1"))
+	hashBuilder.Write([]byte(transcriptLabel))
 	for _, h := range hashedItems {
 		hashBuilder.Write(h)
 	}
+	hashBuilder.Write(appendLenPrefixed(nil, offerID))
+	hashBuilder.Write(appendLenPrefixed(nil, kemCiphertext))
 
 	return hashBuilder.Sum(nil)
 }
 
 // Handshake performs hybrid key agreement (ECDH + PQC) and session setup.
+//
+// peerRole is the role of the message being verified: RoleOffer when the
+// responder checks an offer, RoleAnswer when the initiator checks an answer.
+// kemCiphertext is the Kyber768 ciphertext carried by the answer; both sides
+// pass the same value (the responder the one it just produced, the initiator
+// the one it received) so it is covered by the answer signature and by the
+// transcript.
 //
 // SECURITY NOTE: this function verifies that peerEd25519Sig/peerDilithiumSig
 // are valid signatures BY peerIdentityBytes/peerDilithiumPublicBytes over msg.
@@ -281,10 +419,11 @@ func (sp *SecurePeer) GetTranscript(peerIdentityBytes, peerPublicBytes, peerDhPu
 // DerivePeerID(peerIdentityBytes, peerDilithiumPublicBytes) == claimedSenderId
 // before calling this, or before trusting the returned peer identity.
 func (sp *SecurePeer) Handshake(
+	peerRole byte,
 	peerIdentityBytes, peerPublicBytes, peerDhPublicBytes,
 	peerKyberPublicBytes, peerDilithiumPublicBytes,
 	peerEd25519Sig, peerDilithiumSig,
-	pqcSharedSecret, offerID, recipientId []byte,
+	pqcSharedSecret, offerID, recipientId, kemCiphertext []byte,
 ) error {
 
 	// Reject malformed-length Ed25519 public keys before calling ed25519.Verify,
@@ -295,15 +434,36 @@ func (sp *SecurePeer) Handshake(
 		return fmt.Errorf("❌ invalid identity public key length: got %d, want %d",
 			len(peerIdentityBytes), ed25519.PublicKeySize)
 	}
+	// Every other public value has exactly one valid size too. Checking them
+	// up front keeps malformed input out of the primitives below.
+	if len(peerPublicBytes) != curve25519.PointSize || len(peerDhPublicBytes) != curve25519.PointSize {
+		return fmt.Errorf("❌ invalid X25519 public key length")
+	}
+	if len(peerKyberPublicBytes) != kyber768.PublicKeySize {
+		return fmt.Errorf("❌ invalid Kyber768 public key length")
+	}
+	if len(peerDilithiumPublicBytes) != mode3.PublicKeySize {
+		return fmt.Errorf("❌ invalid Dilithium3 public key length")
+	}
+	if len(kemCiphertext) != kyber768.CiphertextSize {
+		return fmt.Errorf("❌ invalid Kyber768 ciphertext length")
+	}
+	if len(pqcSharedSecret) != kyber768.SharedKeySize {
+		return fmt.Errorf("❌ invalid PQC shared secret length")
+	}
 
-	msg := bytes.Join([][]byte{
-		recipientId,
-		peerPublicBytes,
-		peerDhPublicBytes,
-		peerKyberPublicBytes,
-		peerDilithiumPublicBytes,
-		offerID,
-	}, []byte{})
+	// An offer is signed before any ciphertext exists; only the answer's
+	// signature covers it.
+	var signedCiphertext []byte
+	if peerRole == RoleAnswer {
+		signedCiphertext = kemCiphertext
+	}
+	msg := HandshakeSignMessage(
+		peerRole, recipientId,
+		peerIdentityBytes, peerPublicBytes, peerDhPublicBytes,
+		peerKyberPublicBytes, peerDilithiumPublicBytes,
+		offerID, signedCiphertext,
+	)
 
 	// 1. Verify Ed25519 (classical).
 	if !ed25519.Verify(peerIdentityBytes, msg, peerEd25519Sig) {
@@ -326,9 +486,15 @@ func (sp *SecurePeer) Handshake(
 		return fmt.Errorf("❌ peer ID mismatch")
 	}
 
+	// X25519 reports an error for low-order points (all-zero output). Those
+	// must abort the handshake rather than feed a known value into the KDF.
 	eccShared, err := curve25519.X25519(sp.Private, peerPublicBytes)
 	if err != nil {
-		return err
+		return fmt.Errorf("❌ invalid X25519 key share: %w", err)
+	}
+	dhShared, err := curve25519.X25519(sp.DhPrivate, peerDhPublicBytes)
+	if err != nil {
+		return fmt.Errorf("❌ invalid ratchet key share: %w", err)
 	}
 
 	// Explicit copy — never append(eccShared, ...): eccShared may alias a
@@ -341,19 +507,29 @@ func (sp *SecurePeer) Handshake(
 	p1, _ := sp.sortedByHash(peerIdentityBytes, sp.IdentityPublicBytes())
 	sp.AmInitiator = bytes.Equal(p1, sp.IdentityPublicBytes())
 
-	transcript := sp.GetTranscript(peerIdentityBytes, peerPublicBytes, peerDhPublicBytes, peerKyberPublicBytes)
+	transcript := sp.GetTranscript(
+		peerIdentityBytes, peerPublicBytes, peerDhPublicBytes,
+		peerKyberPublicBytes, peerDilithiumPublicBytes,
+		offerID, kemCiphertext,
+	)
 
 	hkdfReader := hkdf.New(sha256.New, hybridSharedSecret, transcript, []byte("initial-root"))
 	rootMat := make([]byte, 32)
-	io.ReadFull(hkdfReader, rootMat)
+	if _, err := io.ReadFull(hkdfReader, rootMat); err != nil {
+		return fmt.Errorf("derive root key: %w", err)
+	}
+	wipe(hybridSharedSecret)
+	wipe(eccShared)
 	sp.RootKey = rootMat
 
-	sp.RemoteDhPublic = peerDhPublicBytes
+	sp.RemoteDhPublic = append([]byte(nil), peerDhPublicBytes...)
 
-	dhShared, _ := curve25519.X25519(sp.DhPrivate, sp.RemoteDhPublic)
 	matReader := hkdf.New(sha256.New, dhShared, sp.RootKey, []byte("ratchet-root"))
 	mat := make([]byte, 160)
-	io.ReadFull(matReader, mat)
+	if _, err := io.ReadFull(matReader, mat); err != nil {
+		return fmt.Errorf("derive session keys: %w", err)
+	}
+	wipe(dhShared)
 
 	if sp.AmInitiator {
 		sp.SendCk = mat[0:32]
@@ -372,9 +548,11 @@ func (sp *SecurePeer) Handshake(
 	sp.SendNonce = 0
 	sp.RecvNonce = 0
 
-	if !sp.AmInitiator {
-		sp.pendingDhRatchet = true
-	}
+	sp.PendingDhRatchet = !sp.AmInitiator
+
+	sp.PeerID = expectedID
+	sp.OfferID = nil
+	sp.wipeHandshakeSecrets()
 
 	return nil
 }
@@ -382,7 +560,7 @@ func (sp *SecurePeer) Handshake(
 // SkipMessageKeys advances the receive ratchet up to a target message index.
 func (sp *SecurePeer) SkipMessageKeys(untilMsgNumber int) error {
 	if sp.RecvNonce+maxSkip < untilMsgNumber {
-		return fmt.Errorf("too many skipped messages")
+		return ErrTooManySkipped
 	}
 
 	remoteDhStr := base64.StdEncoding.EncodeToString(sp.RemoteDhPublic)
@@ -400,21 +578,32 @@ func (sp *SecurePeer) SkipMessageKeys(untilMsgNumber int) error {
 	return nil
 }
 
-// DhRatchet updates the receive-side Diffie-Hellman state.
-func (sp *SecurePeer) DhRatchet(remoteKey []byte) {
-	sp.RemoteDhPublic = remoteKey
-
-	dhShared, _ := curve25519.X25519(sp.DhPrivate, sp.RemoteDhPublic)
+// DhRatchet updates the receive-side Diffie-Hellman state. It reports an
+// error (and changes nothing) when remoteKey is not a usable X25519 share.
+func (sp *SecurePeer) DhRatchet(remoteKey []byte) error {
+	if len(remoteKey) != curve25519.PointSize {
+		return fmt.Errorf("invalid ratchet key length")
+	}
+	dhShared, err := curve25519.X25519(sp.DhPrivate, remoteKey)
+	if err != nil {
+		return fmt.Errorf("invalid ratchet key: %w", err)
+	}
 
 	hkdfReader := hkdf.New(sha256.New, dhShared, sp.RootKey, []byte("ratchet-root"))
 	material := make([]byte, 64)
-	io.ReadFull(hkdfReader, material)
+	if _, err := io.ReadFull(hkdfReader, material); err != nil {
+		return err
+	}
+	wipe(dhShared)
 
+	// Copy: remoteKey usually aliases the caller's wire buffer.
+	sp.RemoteDhPublic = append([]byte(nil), remoteKey...)
 	sp.RootKey = material[:32]
 	sp.RecvCk = material[32:]
 	sp.RecvNonce = 0
 
-	sp.pendingDhRatchet = true
+	sp.PendingDhRatchet = true
+	return nil
 }
 
 // maxWireNonce bounds a nonce read off the wire before it is narrowed to
@@ -476,19 +665,28 @@ func (sp *SecurePeer) Encrypt(senderName string, plaintext []byte) ([]byte, erro
 	var currentDhPublic []byte
 
 	if !lowSecurity {
-		if sp.pendingDhRatchet {
-			sp.DhPrivate, sp.DhPublic = GenerateX25519KeyPair()
+		if sp.PendingDhRatchet {
+			// Derive everything first and commit only on success, so a
+			// failure cannot leave a half-rotated ratchet behind.
+			newPriv, newPub := GenerateX25519KeyPair()
 
-			dhShared, _ := curve25519.X25519(sp.DhPrivate, sp.RemoteDhPublic)
+			dhShared, err := curve25519.X25519(newPriv, sp.RemoteDhPublic)
+			if err != nil {
+				return nil, fmt.Errorf("ratchet key agreement: %w", err)
+			}
 			hkdfReader := hkdf.New(sha256.New, dhShared, sp.RootKey, []byte("ratchet-root"))
 			material := make([]byte, 64)
-			io.ReadFull(hkdfReader, material)
+			if _, err := io.ReadFull(hkdfReader, material); err != nil {
+				return nil, err
+			}
+			wipe(dhShared)
 
+			sp.DhPrivate, sp.DhPublic = newPriv, newPub
 			sp.RootKey = material[:32]
 			sp.SendCk = material[32:]
 			sp.SendNonce = 0
 
-			sp.pendingDhRatchet = false
+			sp.PendingDhRatchet = false
 		}
 
 		var nextCk []byte
@@ -564,8 +762,52 @@ func (sp *SecurePeer) VerifyCiphertext(mk []byte, n int, ciphertext []byte, dhPu
 	return err == nil
 }
 
+// recvSnapshot is everything Decrypt may change on the receive side. Taking
+// it up front lets a failed decrypt be undone completely.
+type recvSnapshot struct {
+	remoteDhPublic   []byte
+	rootKey          []byte
+	recvCk           []byte
+	recvNonce        int
+	pendingDhRatchet bool
+
+	addedSkipped   []string          // cache entries created by this call
+	removedSkipped map[string][]byte // cache entries consumed by this call
+}
+
+func (sp *SecurePeer) snapshotRecv() *recvSnapshot {
+	return &recvSnapshot{
+		remoteDhPublic:   sp.RemoteDhPublic,
+		rootKey:          sp.RootKey,
+		recvCk:           sp.RecvCk,
+		recvNonce:        sp.RecvNonce,
+		pendingDhRatchet: sp.PendingDhRatchet,
+	}
+}
+
+func (sp *SecurePeer) restoreRecv(snap *recvSnapshot) {
+	sp.RemoteDhPublic = snap.remoteDhPublic
+	sp.RootKey = snap.rootKey
+	sp.RecvCk = snap.recvCk
+	sp.RecvNonce = snap.recvNonce
+	sp.PendingDhRatchet = snap.pendingDhRatchet
+	for _, k := range snap.addedSkipped {
+		delete(sp.SkippedMessages, k)
+	}
+	for k, v := range snap.removedSkipped {
+		sp.SkippedMessages[k] = v
+	}
+}
+
 // Decrypt validates and decrypts an incoming SecureMessage.
 // Returns (senderID, plaintext, error).
+//
+// Decrypt is all-or-nothing: if the frame is rejected for any reason the
+// session is left exactly as it was. That matters because the frame's
+// ratchet key and counter steer the receive ratchet *before* the AEAD can
+// vouch for them — without the rollback, a single stale or replayed frame
+// from an earlier ratchet epoch re-keyed the receive chain to a dead key and
+// permanently broke the session.
 func (sp *SecurePeer) Decrypt(payloadBytes []byte) (string, []byte, error) {
 	msg, err := parseSecureMessage(payloadBytes)
 	if err != nil {
@@ -582,9 +824,21 @@ func (sp *SecurePeer) Decrypt(payloadBytes []byte) (string, []byte, error) {
 	calculatedTag := mac.Sum(nil)
 
 	if !hmac.Equal(msg.Tag, calculatedTag) {
-		return "", nil, fmt.Errorf("invalid authentication tag ❌")
+		return "", nil, ErrBadTag
 	}
 
+	snap := sp.snapshotRecv()
+	plaintext, err := sp.decryptVerified(msg, snap)
+	if err != nil {
+		sp.restoreRecv(snap)
+		return "", nil, err
+	}
+	return msg.SenderID, plaintext, nil
+}
+
+// decryptVerified runs the ratchet for a frame whose HMAC already verified.
+// Every cache mutation is recorded in snap so Decrypt can undo it.
+func (sp *SecurePeer) decryptVerified(msg *SecureMessage, snap *recvSnapshot) ([]byte, error) {
 	// The ratchet counters are ints; msg.Nonce was already bounded by
 	// parseSecureMessage so this narrowing cannot go negative.
 	nonce := int(msg.Nonce)
@@ -595,41 +849,47 @@ func (sp *SecurePeer) Decrypt(payloadBytes []byte) (string, []byte, error) {
 		mk := make([]byte, 32)
 		io.ReadFull(h, mk)
 
-		plaintext, err := sp.DecryptWithKey(mk, nonce, msg.Ciphertext, msg.RatchetKey)
-		return msg.SenderID, plaintext, err
+		return sp.DecryptWithKey(mk, nonce, msg.Ciphertext, msg.RatchetKey)
+	}
+
+	if sp.SkippedMessages == nil {
+		sp.SkippedMessages = make(map[string][]byte)
 	}
 
 	// Check skipped-message cache first.
 	skipKeyStr := sp.getSkipKeyStr(base64.StdEncoding.EncodeToString(msg.RatchetKey), nonce)
 	if mk, exists := sp.SkippedMessages[skipKeyStr]; exists {
+		snap.removedSkipped = map[string][]byte{skipKeyStr: mk}
 		delete(sp.SkippedMessages, skipKeyStr)
-		plaintext, err := sp.DecryptWithKey(mk, nonce, msg.Ciphertext, msg.RatchetKey)
-		return msg.SenderID, plaintext, err
+		return sp.DecryptWithKey(mk, nonce, msg.Ciphertext, msg.RatchetKey)
 	}
 
 	// DH ratchet step if the sender has rotated their key.
 	if sp.RemoteDhPublic == nil || !bytes.Equal(msg.RatchetKey, sp.RemoteDhPublic) {
-		if sp.SkippedMessages == nil {
-			sp.SkippedMessages = make(map[string][]byte)
+		if err := sp.DhRatchet(msg.RatchetKey); err != nil {
+			return nil, err
 		}
-		sp.DhRatchet(msg.RatchetKey)
 	}
 
 	// Reject replays / messages from a past epoch.
 	if nonce < sp.RecvNonce {
-		return "", nil, fmt.Errorf("%w (N=%d, expected >= %d)",
+		return nil, fmt.Errorf("%w (N=%d, expected >= %d)",
 			ErrReplay, nonce, sp.RecvNonce)
 	}
 
+	// Bound the gap before deriving anything for it.
+	if nonce-sp.RecvNonce > maxSkip {
+		return nil, ErrTooManySkipped
+	}
+
 	// Advance chain key, stashing keys for any gaps (out-of-order delivery).
+	remoteDhStr := base64.StdEncoding.EncodeToString(sp.RemoteDhPublic)
 	for sp.RecvNonce < nonce {
 		nextCk, mk := RatchetStep(sp.RecvCk)
 		sp.RecvCk = nextCk
-		keyStr := sp.getSkipKeyStr(base64.StdEncoding.EncodeToString(sp.RemoteDhPublic), sp.RecvNonce)
-		if sp.SkippedMessages == nil {
-			sp.SkippedMessages = make(map[string][]byte)
-		}
+		keyStr := sp.getSkipKeyStr(remoteDhStr, sp.RecvNonce)
 		sp.SkippedMessages[keyStr] = mk
+		snap.addedSkipped = append(snap.addedSkipped, keyStr)
 		sp.RecvNonce++
 	}
 
@@ -637,8 +897,7 @@ func (sp *SecurePeer) Decrypt(payloadBytes []byte) (string, []byte, error) {
 	sp.RecvCk = nextCk
 	sp.RecvNonce++
 
-	plaintext, err := sp.DecryptWithKey(mk, nonce, msg.Ciphertext, msg.RatchetKey)
-	return msg.SenderID, plaintext, err
+	return sp.DecryptWithKey(mk, nonce, msg.Ciphertext, msg.RatchetKey)
 }
 
 // DecryptWithKey performs AEAD decryption using a derived message key.

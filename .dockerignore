@@ -1,0 +1,13 @@
+.git
+.claude
+.taste-skill
+.testbuild
+.offline-tools
+graphify-out
+dist
+data
+web/wasm
+webapp/static/wasm/*.wasm
+*.exe
+*.np
+.env

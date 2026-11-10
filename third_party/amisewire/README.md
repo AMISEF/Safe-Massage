@@ -1,9 +1,5 @@
 # AmiseWire
 
-- Author: AMISEF
-- Company: AMISEF STUDIO
-- Copyright 2026 AMISEF STUDIO. Licensed under Apache-2.0.
-
 AmiseWire serializes Go structs into a compact binary format optimized
 for embedded devices and low-bandwidth links, plus a code generator so
 the reflection-free hot path is never hand-written.
@@ -22,11 +18,16 @@ Designed for, but not limited to, microcontrollers (TinyGo / ESP32 /
 STM32) talking over UART, BLE, or low-power radio, where every byte and
 every allocation costs something.
 
-## Install
+## Local module
 
-```sh
-go get github.com/AMISEF/AmiseWire
-```
+AmiseWire is maintained by **AMISEF** at **AMISEF STUDIO** under the
+Apache-2.0 license. See [NOTICE](NOTICE) for attribution and modification notes.
+The module namespace is `github.com/AMISEF/amisewire`; the complete source is
+bundled in `third_party/amisewire/` and selected by local `replace` directives.
+No remote installation or published repository is required.
+
+Run `go tool bingen` from the Safe Massage repository root. The examples below
+use `go run ./cmd/bingen` from the AmiseWire module directory.
 
 ## Quick start
 
@@ -42,7 +43,7 @@ type SendPacket struct {
 ```
 
 ```sh
-go run github.com/AMISEF/AmiseWire/cmd/bingen -type=SendPacket sendpacket.go
+go run ./cmd/bingen -type=SendPacket sendpacket.go
 # writes sendpacket_amisewire.go alongside it
 ```
 
@@ -52,7 +53,7 @@ go run github.com/AMISEF/AmiseWire/cmd/bingen -type=SendPacket sendpacket.go
 > struct it finds — existing generated files are overwritten in place.
 >
 > ```sh
-> go run github.com/AMISEF/AmiseWire/cmd/bingen
+> go run ./cmd/bingen
 > ```
 
 Use it:
@@ -161,4 +162,4 @@ edge cases, adversarial/malformed payloads, and the generator itself.
 
 ## License
 
-Apache-2.0 — Copyright 2026 AMISEF STUDIO. See [LICENSE](LICENSE).
+Apache — see [LICENSE](LICENSE).

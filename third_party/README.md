@@ -1,29 +1,27 @@
-# Bundled dependencies
+# Bundled library sources
 
-Safe Massage and its bundled AmiseWire library are authored by AMISEF and
-maintained by AMISEF STUDIO. Copyright 2026 AMISEF STUDIO. Both are licensed
-under Apache-2.0. The bundled source makes builds independent of external
-library downloads.
-
-Other libraries retain their original authorship, module names, licenses, and
-copyright notices. Their licenses apply to their respective source files.
+Safe Massage includes library source to make its builds independent of external
+library downloads. External libraries retain their authorship, module names,
+licenses, and copyright notices. AmiseWire is maintained locally by AMISEF STUDIO.
 
 ## AmiseWire
 
-- Author: AMISEF.
-- Company: AMISEF STUDIO.
-- Copyright: 2026 AMISEF STUDIO.
-- Module: `github.com/AMISEF/AmiseWire`.
-- Local module version: `v0.0.0` (resolved through the local replacement).
+- Author: **AMISEF**
+- Company: **AMISEF STUDIO**
+- Local module: `github.com/AMISEF/amisewire`, version `v0.0.0`.
 - Source: `amisewire/` (complete module, including the generator and tests).
 - License: [Apache-2.0](amisewire/LICENSE).
 
+AmiseWire is the project's locally maintained binary serialization library.
+Its package name, generator annotations, generated filenames, and diagnostic
+prefixes use the AmiseWire name. Its wire format, schema IDs, and stored record
+formats are unchanged. Source attribution is recorded in [NOTICE](amisewire/NOTICE).
+
 The local module is selected by `replace` directives in both Safe Massage and
 the relay example; its runtime and generator are also copied into the main
-vendor directory under `github.com/AMISEF/AmiseWire`. No published module or
-external repository is needed to build it. The module identity and ownership
-notices use AMISEF and AMISEF STUDIO throughout the source and vendor copies.
-These changes preserve the cryptographic algorithms and wire format.
+vendor directory. The module path is a namespace for imports; building does not
+require a published repository or a remote download. The checked-in source is
+the authoritative revision.
 
 ## Other included modules
 
